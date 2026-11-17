@@ -1,0 +1,257 @@
+"""showrunner command line: setup, selftest, record, login, snapshot, check, credits."""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import traceback
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlparse
+
+from . import paths, runner, voiceover
+from .demo import AuthExpired, DevServerDown, NarrationError, RemoteURLRefused
+
+KNOWN_ERRORS = (NarrationError, AuthExpired, RemoteURLRefused, DevServerDown)
+
+
+def _resolve_demo(name_or_path: str) -> Path:
+    if name_or_path.endswith(".py") or os.sep in name_or_path:
+        path = Path(name_or_path).expanduser()
+    else:
+        path = paths.DEMOS_DIR / f"{name_or_path}.py"
+    if not path.is_file():
+        raise FileNotFoundError(f"demo not found: {path}")
+    return path
+
+
+def _uncached_chars(module) -> int:
+    preset = voiceover.PRESETS[module.DEMO.get("voice", "pr")]
+    return sum(len(text) for _, text, prev_t, next_t
+               in voiceover.narration_neighbours(list(module.NARRATION))
+               if not voiceover.cache_path(text, prev_t, next_t, preset).exists())
+
+
+def cmd_record(args) -> int:
+    dry_run = args.dry_run or os.environ.get("SHOWRUNNER_DRY_RUN") == "1"
+    demo_path = _resolve_demo(args.demo).resolve()
+    out_dir = paths.MEDIA_DIR / "demos" / demo_path.stem
+    chars = None if dry_run else _uncached_chars(runner.load_demo(demo_path))
+    out = runner.record(demo_path, out_dir, dry_run=dry_run)
+    print(out)
+    if chars is not None:
+        print(f"characters generated: {chars}")
+    return 0
+
+
+def cmd_login(args) -> int:
+    from playwright.sync_api import sync_playwright
+
+    paths.AUTH_DIR.mkdir(parents=True, exist_ok=True)
+    target = paths.AUTH_DIR / f"{args.profile}.json"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=False)
+        try:
+            context = browser.new_context()
+            context.new_page().goto(args.url)
+            input("Sign in, then press Enter here")
+            # the file holds session cookies: create it owner-only BEFORE Playwright
+            # writes into it (truncate-and-write keeps the mode)
+            existed = target.exists()
+            os.close(os.open(target, os.O_WRONLY | os.O_CREAT, 0o600))
+            os.chmod(target, 0o600)
+            try:
+                # indexed_db=True keeps IndexedDB-based auth (e.g. Firebase)
+                context.storage_state(path=target, indexed_db=True)
+            except BaseException:
+                if not existed:
+                    target.unlink(missing_ok=True)  # no empty/invalid profile left behind
+                raise
+        finally:
+            browser.close()
+    os.chmod(target, 0o600)
+    print(f"saved {target}")
+    return 0
+
+
+def cmd_snapshot(args) -> int:
+    from playwright.sync_api import sync_playwright
+
+    storage_state = None
+    if args.profile != "-":
+        storage_state = paths.AUTH_DIR / f"{args.profile}.json"
+        if not storage_state.exists():
+            raise AuthExpired(f"no saved session for {args.profile!r}; "
+                              f"run `showrunner login {args.profile} {args.url}`")
+    host = urlparse(args.url).hostname or "page"
+    out_dir = paths.MEDIA_DIR / "snapshots"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    png = out_dir / f"{host}-{datetime.now():%Y%m%d-%H%M%S}.png"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        try:
+            context = browser.new_context(
+                storage_state=str(storage_state) if storage_state else None)
+            page = context.new_page()
+            page.goto(args.url)
+            print(page.locator("body").aria_snapshot())
+            page.screenshot(path=str(png))
+        finally:
+            browser.close()
+    print(png)
+    return 0
+
+
+def cmd_check(args) -> int:
+    return subprocess.run(["bash", str(paths.CHECK_SCRIPT), args.video]).returncode
+
+
+ENV_TEMPLATE = """\
+# showrunner settings. Only needed for real (non-dry) runs.
+ELEVENLABS_API_KEY=
+# The ElevenLabs voice to narrate with: a voice ID from your ElevenLabs voice library.
+SHOWRUNNER_VOICE_ID=
+"""
+
+
+def _install_skill(link: bool) -> str:
+    target = paths.CLAUDE_SKILL_TARGET
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_symlink():
+        target.unlink()
+    elif target.exists():
+        skill_md = target / "SKILL.md"
+        if not (skill_md.is_file() and "name: showrunner-demo" in skill_md.read_text()):
+            raise FileExistsError(f"{target} exists and isn't a showrunner skill; "
+                                  "move it away and re-run setup")
+        shutil.rmtree(target)
+    if link:
+        target.symlink_to(paths.SKILL_DIR, target_is_directory=True)
+        return f"linked {target} -> {paths.SKILL_DIR}"
+    shutil.copytree(paths.SKILL_DIR, target, ignore=shutil.ignore_patterns("__pycache__"))
+    return f"copied to {target} (re-run `showrunner setup` after upgrading)"
+
+
+def cmd_setup(args) -> int:
+    from dotenv import dotenv_values
+
+    problems = []
+    for d in (paths.DATA_DIR, paths.AUTH_DIR, paths.DEMOS_DIR, paths.ENV_CHECKS_DIR,
+              paths.MEDIA_DIR):
+        d.mkdir(parents=True, exist_ok=True)
+    os.chmod(paths.DATA_DIR, 0o700)
+    print(f"data dir: {paths.DATA_DIR}")
+
+    if not paths.ENV_FILE.exists():
+        fd = os.open(paths.ENV_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(ENV_TEMPLATE)
+        print(f"created {paths.ENV_FILE} (fill it in for real runs)")
+    values = dotenv_values(paths.ENV_FILE)  # checked for presence only, never printed
+    for key in ("ELEVENLABS_API_KEY", "SHOWRUNNER_VOICE_ID"):
+        if values.get(key) or os.environ.get(key):
+            print(f"{key}: set")
+        else:
+            print(f"{key}: missing - add it to {paths.ENV_FILE} (dry runs work without it)")
+
+    for tool in ("ffmpeg", "ffprobe"):
+        if shutil.which(tool):
+            print(f"{tool}: found")
+        else:
+            print(f"{tool}: MISSING - install ffmpeg (e.g. `brew install ffmpeg`)")
+            problems.append(tool)
+
+    if args.skip_browser:
+        print("chromium: skipped")
+    else:
+        rc = subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"]).returncode
+        print("chromium: installed" if rc == 0 else "chromium: install FAILED")
+        if rc != 0:
+            problems.append("chromium")
+
+    print(f"claude code skill: {_install_skill(args.link)}")
+
+    if problems:
+        print(f"setup incomplete: {', '.join(problems)}", file=sys.stderr)
+        return 1
+    print("setup done. Next: `showrunner selftest`")
+    return 0
+
+
+def cmd_selftest(args) -> int:
+    from .example_server import serve_example_site
+
+    out_dir = paths.MEDIA_DIR / "demos" / "selftest"
+    with serve_example_site() as url:
+        os.environ["SHOWRUNNER_EXAMPLE_URL"] = url
+        try:
+            out = runner.record(paths.EXAMPLE_DEMO, out_dir, dry_run=True)
+        finally:
+            os.environ.pop("SHOWRUNNER_EXAMPLE_URL", None)
+    print(out)
+    print("selftest ok: recorded a dry-run video of the bundled example "
+          "(run `showrunner check` on it to see a contact sheet)")
+    return 0
+
+
+def cmd_credits(args) -> int:
+    from elevenlabs import ElevenLabs
+
+    s = ElevenLabs().user.subscription.get()  # key from ~/.showrunner/.env via voiceover
+    print(f"{s.character_limit - s.character_count} characters left "
+          f"(of {s.character_limit}; the counter can lag)")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="showrunner")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("setup", help="create ~/.showrunner, install Chromium and the Claude Code skill")
+    p.add_argument("--link", action="store_true",
+                   help="symlink the skill instead of copying it (for developing showrunner)")
+    p.add_argument("--skip-browser", action="store_true", help="don't install Chromium")
+    p.set_defaults(fn=cmd_setup)
+
+    p = sub.add_parser("selftest", help="dry-run the bundled example to check the install")
+    p.set_defaults(fn=cmd_selftest)
+
+    p = sub.add_parser("credits", help="remaining ElevenLabs characters")
+    p.set_defaults(fn=cmd_credits)
+
+    p = sub.add_parser("record", help="record a demo to mp4")
+    p.add_argument("demo", help="demo name (~/.showrunner/demos/<name>.py) or path")
+    p.add_argument("--dry-run", action="store_true",
+                   help="no ElevenLabs calls; silent estimated timing")
+    p.set_defaults(fn=cmd_record)
+
+    p = sub.add_parser("login", help="sign in once in a headed browser and save the session")
+    p.add_argument("profile")
+    p.add_argument("url")
+    p.set_defaults(fn=cmd_login)
+
+    p = sub.add_parser("snapshot", help="print a page's accessibility tree and save a screenshot")
+    p.add_argument("profile", help="saved profile name, or - for none")
+    p.add_argument("url")
+    p.set_defaults(fn=cmd_snapshot)
+
+    p = sub.add_parser("check", help="duration, audio, gaps and a contact sheet for a video")
+    p.add_argument("video")
+    p.set_defaults(fn=cmd_check)
+
+    args = parser.parse_args(argv)
+    try:
+        return args.fn(args)
+    except KNOWN_ERRORS as e:
+        print(f"showrunner: {e}", file=sys.stderr)
+        return 2
+    except (FileNotFoundError, FileExistsError) as e:
+        print(f"showrunner: {e}", file=sys.stderr)
+        return 2
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

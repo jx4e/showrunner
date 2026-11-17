@@ -1,0 +1,30 @@
+[project]
+name = "showrunner"
+version = "0.1.0"
+description = "Record narrated Playwright browser demos"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "elevenlabs>=2.79.0",
+    "playwright>=1.65.2",
+    "python-dotenv>=1.2.4",
+]
+
+[project.scripts]
+showrunner = "showrunner.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11.8,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pillow>=13.0.0",
+    "pytest>=9.2.0",
+]

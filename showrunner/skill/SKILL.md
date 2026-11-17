@@ -1,0 +1,180 @@
+---
+name: showrunner-demo
+description: Use when asked to record, make, or update a narrated demo, walkthrough, or screen-recording video of a web app, a feature, or a PR change (for PR reviewers or a client demo), in any repo - or when working with showrunner, demos/<name>.py files, NARRATION lists, demo.voiceover blocks, or media/demos output.
+---
+
+# Narrated browser demos with showrunner
+
+The `showrunner` command (on PATH via `uv tool install`) is run from any repo. One demo =
+one Python file `~/.showrunner/demos/<name>.py` holding a `NARRATION`
+list and a `run(demo)` function. Showrunner replays it in headless Chromium
+(1920x1080) with a visible fake cursor, voices each line with ElevenLabs
+(cached), and muxes it to an mp4. You never record yourself exploring: you
+explore first, then write a script that replays deterministically.
+
+Reference implementation: `example_demo.py` in this skill's directory. Read it
+before writing a new demo.
+
+**Hard gate: no `record` of any kind, `--dry-run` included, until the
+environment safety check (Workflow step 2) has passed for this repo.** A dry run
+skips the voice, but it still drives the real local app and everything it's connected to.
+
+## Environment facts
+
+| Fact | Consequence |
+|---|---|
+| Invoke from any repo: `showrunner <record\|login\|snapshot\|check\|credits> ...` | If `showrunner` isn't found, ask the user to install it (`uv tool install` from the showrunner repo, then `showrunner setup`); never copy showrunner into the app repo |
+| Demo files: `~/.showrunner/demos/<name>.py`; `record <name>` finds them by bare name | Demo scripts never go inside the app repo |
+| Outputs: `~/.showrunner/media/demos/<name>/<name>.mp4`; dry runs `<name>.dry.mp4` | Previous outputs for that name are deleted at the start of each record |
+| On failure: **no mp4**; `error.txt` (traceback) + `error.png` (screenshot at the failure, when the browser got that far) in the output dir | Read both before changing anything |
+| `base_url` must be `localhost`/`127.0.0.1` unless `DEMO["allow_remote"] = True`; it must respond before launch | Start the dev server first. Don't set `allow_remote` without the user's say-so |
+| ElevenLabs credits are limited and may be shared with the user's other projects | `"pr"` voice = `eleven_flash_v2_5` (~0.5 credit/char); `"client"` = `eleven_v4` (~1 credit/char). Check `showrunner credits` before long real runs |
+| All narration audio is synthesized **before** recording starts | A real run pauses at startup while lines generate; that's normal |
+| Key and voice ID in `~/.showrunner/.env`; all demos, logins and media live under `~/.showrunner/` | Never open, print, or cat `.env`. If a real run says a key is missing, ask the user to fill it in |
+| Voice is the one the user configured (often their own cloned voice) | Narrate as the developer showing their work |
+
+## Demo file shape
+
+```python
+NARRATION = [                       # (key, text) in playback order; keys unique
+    ("intro",  "This PR adds bulk export to the clients table."),
+    ("select", "Pick a few clients with the new checkboxes,"),
+    ("export", "then hit Export. You get one CSV with all of them."),
+]
+
+DEMO = {
+    "base_url": "http://localhost:3000",
+    "auth": "myapp",                  # optional: saved profile from `showrunner login`
+    "signed_in_selector": "nav [data-testid=avatar]",  # set it whenever auth is set
+    "voice": "pr",                    # "pr" for PRs, "client" for client demos
+    # "allow_remote": True,           # only for non-localhost, with user approval
+}
+
+def setup(demo):                      # optional, off-camera: seed/reset data, navigate
+    demo.page.goto("/clients")        # FIRST goto: must be a page that requires sign-in
+
+def run(demo):
+    page = demo.page                  # raw Playwright Page for anything else
+    with demo.voiceover("intro"):
+        demo.highlight(page.get_by_role("table"))
+    with demo.voiceover("select"):
+        demo.click(page.get_by_role("checkbox").nth(0))
+        demo.click(page.get_by_role("checkbox").nth(1))
+    with demo.voiceover("export"):
+        demo.click(page.get_by_role("button", name="Export"))
+        demo.highlight(page.get_by_text("Export ready"))
+
+def teardown(demo):                   # optional; runs even after a failure
+    ...
+```
+
+Helpers: `voiceover(key, pad=0.25)` (starts the line, runs the block, waits for
+the line + pad to end), `click(locator, glide_ms=600)` (cursor glides, pulses,
+clicks), `type(locator, text, delay_ms=60)` (click, then human-speed typing),
+`highlight(locator, ms=1500)` (ring around the element), `pause(seconds)`.
+`page.goto("/path")` is relative to `base_url`.
+
+Rules the runner enforces or the video depends on:
+
+- **The video starts at the first `voiceover` block.** Everything before it
+  (`setup`, and any code in `run` before the first block) is trimmed. Put
+  navigation and seeding in `setup()` or inside the first block.
+- **Every NARRATION key must be spoken exactly once**, or the run fails.
+- **Never `time.sleep`** (or any blocking non-Playwright call: `requests`,
+  `subprocess`, DB calls) inside `run`. It starves Playwright and freezes the
+  recording. Wait with `demo.pause(s)` / `page.wait_for_timeout(ms)`, or
+  Playwright waits (`locator.wait_for()`, `expect`). Do blocking seeding in
+  `setup` only if it's quick, and prefer doing it through the app's UI or API
+  via Playwright.
+- **Auth check runs after the first `page.goto`** (only when `auth` is set). That
+  first navigation must land on a page that requires sign-in, or an expired
+  session goes unnoticed. Set `signed_in_selector` to something only visible when
+  signed in.
+- **The cursor overlay is top-frame only.** Content inside iframes won't show
+  the cursor or rings reliably; check the contact sheet if the demo uses iframes.
+- **Slow steps stay in the video** (no cuts in v1). Narrate over waits (an AI
+  response, a slow API) instead of leaving silence.
+
+## Workflow
+
+1. **Decide what to show.** Read the diff / PR description. The demo shows what
+   changed and why it matters, not an app tour.
+2. **Environment safety check (first demo of a repo; the user requires this).**
+   It must pass before any `record`, dry runs included.
+   Look for `~/.showrunner/env-checks/<repo>.md`. Reuse it if the config
+   still matches it: same DB host/name in the DB URL or config, and the same set of env key
+   names. If anything differs, or you're unsure, redo the check. To do it, research:
+   - database config: local vs shared / staging / production;
+   - external services the app calls: email, payments, auth providers, AI APIs, webhooks;
+   - whether seed data looks real (real names, emails, customer records).
+
+   Read config files and env **key names only, never values** (e.g.
+   `grep -o '^[A-Z_]*=' .env.example`; never print `.env`). `mkdir -p ~/.showrunner/env-checks`,
+   then write the findings to `~/.showrunner/env-checks/<repo>.md`. **If anything is real or shared,
+   STOP and ask the user before continuing.**
+3. **Confirm the dev server is running** (`curl -sI <base_url>` returns an HTTP
+   status line). If you started a server yourself, stop it when you're done. If the flow needs sign-in, check
+   that an auth profile exists (`~/.showrunner/auth/<profile>.json`). If not, ask the
+   user to run `showrunner login <profile> <url>`
+   (it opens a headed browser for them to sign in; you can't do it for them).
+4. **Find stable locators** (skip this if you already know the markup from the
+   source). Public pages: the Playwright MCP tools. Behind a login: `showrunner snapshot <profile> <url>`
+   (`-` for no profile) prints the accessibility tree and saves a screenshot.
+   Prefer `get_by_role` / `get_by_label` / `get_by_text` over CSS.
+5. **Write `~/.showrunner/demos/<name>.py`**, budgeting narration first:
+   speech runs **2.6 words/s (~156 words/min)**. Default up to ~90 s (~230 words
+   total). A small change can get a 10-30 s demo; don't pad it out. Go longer only when the change needs it. Write for the ear: short sentences, spell out
+   symbols and abbreviations the way they're spoken. Make it **repeatable**:
+   prefer read-only flows; when creating records, use unique names (timestamp
+   suffix) or reset them in `setup`, so the dry run and the real run see the same state.
+6. **Dry run, check, fix, repeat** (free):
+   `showrunner record <name> --dry-run`
+   (prints the mp4 path), then `showrunner check ~/.showrunner/media/demos/<name>/<name>.dry.mp4`
+   and **Read the contact sheet PNG** (its path is the last line `check` prints). Dry runs are silent with estimated
+   timing (`audio: none` is expected). Look for: blank/loading frames, wrong page,
+   cursor not where the narration says, things off-screen.
+7. **Real audio, once** (spends credits; only after the dry run looks right).
+   Check budget first if the demo is long or credits may be low (below). Then
+   `showrunner record <name>` - it prints the
+   mp4 path and `characters generated: N` (cached lines cost nothing).
+8. **Check the final**: `showrunner check` on `<name>.mp4` must say `audio: yes` and
+   `narration gaps >2.5s: none`. Read the contact sheet again: real line lengths
+   differ from estimates, so pacing shifts.
+9. **Report**: mp4 path, duration, size in MB (from `check`), characters
+   generated, and that you have **not listened to the audio**.
+   If you stopped after the dry run, report its path, duration, size, what the contact
+   sheet showed, "no audio yet (dry run)", and the estimated cost of a real run:
+   `sum(len(t) for _, t in NARRATION)` characters, with the voice preset (`pr` ~0.5
+   credit/char, `client` ~1).
+
+## Credits
+
+Remaining characters (usage counter can lag; treat as an upper bound):
+
+`showrunner credits`
+
+- Cost of a run ~ characters generated x 0.5 (`pr`) or x 1 (`client`).
+- Editing a line's text re-bills that line **and its two neighbours** (each line
+  is generated with the previous/next text for consistent tone). Changing
+  `voice` re-bills everything. Script/timing changes reuse cached audio for free.
+- Never delete `~/.showrunner/media/voiceovers/` (the audio cache).
+
+## Common mistakes
+
+| Symptom | Cause / fix |
+|---|---|
+| Video opens mid-action or skips the page load | Expected: video starts at the first `voiceover`. Navigate in `setup()` or inside the first block |
+| Frozen frames / video stalls while narration continues | `time.sleep` or a blocking call in `run`. Use `demo.pause` / `page.wait_for_timeout` |
+| `narration never spoken` / `spoken twice` / `unknown narration key` / `duplicate narration key` | Each NARRATION key must be used in exactly one `voiceover` block; keys must match |
+| `landed on a login page` / `looks signed out` / `no saved session` | Session expired: ask the user to run `showrunner login <profile> <url>` |
+| Expired session not detected, video shows a login screen | First `goto` was a public page, or no `signed_in_selector`. Make the first navigation an auth-only page and set the selector |
+| `is not localhost/127.0.0.1` / `navigation to ... blocked` | `base_url` isn't localhost, or the demo navigated the main frame to a non-local host. Use the local dev server; only `DEMO['allow_remote'] = True` lifts this |
+| `is not reachable ...; is the dev server running?` | Dev server not running / wrong port |
+| No mp4 after a run | It failed. Errors before launch (URL guard, server down, bad demo file) print to stderr only; later failures also leave `error.txt` and `error.png` in `~/.showrunner/media/demos/<name>/`: read both |
+| Cursor vanishes over a dialog or popover | Native `<dialog>.showModal()` and popovers render above the cursor, so the cursor is hidden there |
+| A new tab or popup (`target=_blank`, OAuth) is missing from the video | New tabs and popups are not recorded; keep the demo in one tab |
+| Teardown actions missing from the video | Expected: `teardown()` runs off camera, the video ends when the last line finishes |
+| Video much longer than intended | Narration over budget (2.6 words/s) or long pauses. Cut words first |
+| Long silence in the final | A slow step without narration over it; extend the line covering it |
+| Credits burned during iteration | Ran without `--dry-run` before the dry run looked right |
+| Duplicate records / different state between runs | Demo writes data without unique names or a `setup` reset |

@@ -1,0 +1,91 @@
+# showrunner
+
+Narrated product demos of a web app, recorded by Claude Code.
+
+You ask Claude for a demo, for example "record a demo of this branch's changes for the PR". Claude explores your locally running app and writes a short demo script: narration lines plus the browser actions that go with each one. Showrunner then replays that script in headless Chromium with a visible cursor, voices the lines with ElevenLabs, and saves an mp4 with the narration in sync.
+
+- **Free iteration.** Dry runs record the browser with silent, estimated timing and no ElevenLabs calls. Real audio is generated only once the dry run looks right, and it's cached, so re-recording after a UI change costs nothing.
+- **Self-checking.** `showrunner check` reports duration, size, whether audio is present and any narration gaps, and builds a contact sheet that Claude reads before reporting back.
+- **Safe by default.** Recording targets localhost only. Before the first demo of a repo, the skill checks whether your local app touches a shared database or real services.
+
+## Install
+
+You need [uv](https://docs.astral.sh/uv/), `ffmpeg` (e.g. `brew install ffmpeg`) and [Claude Code](https://claude.com/claude-code).
+
+```
+uv tool install git+https://github.com/jx4e/showrunner
+showrunner setup
+showrunner selftest
+```
+
+`setup` does four things:
+- creates `~/.showrunner/`;
+- installs Chromium for Playwright;
+- installs the `showrunner-demo` skill into `~/.claude/skills/`;
+- reports anything that's missing.
+
+`selftest` dry-runs a bundled example page to check that everything works.
+
+For real (non-dry) audio, fill in `~/.showrunner/.env`. `setup` creates it with empty values:
+
+```
+ELEVENLABS_API_KEY=...
+SHOWRUNNER_VOICE_ID=...   # any voice from your ElevenLabs voice library, e.g. your own clone
+```
+
+To upgrade, run `uv tool upgrade showrunner`, then `showrunner setup` again to refresh the skill.
+
+## Use
+
+In any repo with a dev server running, ask Claude Code for a demo. The skill:
+1. checks the environment;
+2. asks you to sign in once if the app needs it (`showrunner login <profile> <url>`);
+3. writes the demo script;
+4. dry-runs it and checks the result;
+5. records with real audio only after the dry run looks right.
+
+## Where files go
+
+Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `SHOWRUNNER_HOME` to use a different location.
+
+| Path | What |
+|---|---|
+| `.env` | ElevenLabs key and voice ID |
+| `auth/<profile>.json` | saved signed-in browser sessions (mode 0600) |
+| `demos/<name>.py` | demo scripts |
+| `env-checks/<repo>.md` | the skill's environment safety notes for each app |
+| `media/demos/<name>/` | videos (`<name>.mp4`, dry runs `<name>.dry.mp4`; `error.txt`/`error.png` on failure) |
+| `media/voiceovers/` | cached audio; delete it and every line is billed again |
+| `media/snapshots/` | screenshots from `snapshot` |
+
+## Commands
+
+- `setup [--link] [--skip-browser]`: first-time setup. You can re-run it safely.
+- `selftest`: dry-runs the bundled example.
+- `login <profile> <url>`: opens a browser window. Sign in, then press Enter, and the session is saved. Reference it from a demo with `DEMO["auth"] = "<profile>"`.
+- `snapshot <profile|-> <url>`: prints the page's accessibility tree, for picking selectors, and saves a screenshot.
+- `record <name-or-path> [--dry-run]`: a bare name means `~/.showrunner/demos/<name>.py`.
+  - **Dry-run first.** A real run prints how many characters were newly generated.
+  - `SHOWRUNNER_DRY_RUN=1` also forces a dry run.
+- `check <video>`: prints duration, size, audio and gap info, and the path of a contact sheet PNG.
+- `credits`: shows how many ElevenLabs characters you have left.
+
+## Demo files
+
+A demo defines:
+- `NARRATION`: a list of `(key, text)` pairs;
+- `run(demo)`;
+- `DEMO`: `base_url`, `voice` (`"pr"` or `"client"`), and optionally `auth`, `signed_in_selector` and `allow_remote`;
+- optionally, `setup(demo)` and `teardown(demo)`.
+
+See [`showrunner/skill/example_demo.py`](showrunner/skill/example_demo.py), and [`showrunner/skill/SKILL.md`](showrunner/skill/SKILL.md) for the full rules.
+
+## Developing
+
+```
+git clone https://github.com/jx4e/showrunner && cd showrunner
+uv sync
+uv run playwright install chromium
+uv run pytest
+uv run showrunner setup --link   # skill symlinked to this checkout, so edits apply live
+```

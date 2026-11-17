@@ -1,0 +1,26 @@
+# Personal data lives in ~/.showrunner, not here. These are a safety net in
+# case anything is ever written into the repo by mistake.
+.env
+.env.*
+*.pem
+*.key
+/auth/
+/media/
+/demos/
+/env-checks/
+
+# Spike output
+/spikes/out/
+
+# Agent scratch
+.superpowers/
+
+# Python / tooling
+.venv
+__pycache__/
+.pytest_cache/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

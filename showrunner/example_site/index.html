@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Fixture</title>
+<style>body{font-family:system-ui,sans-serif;font-size:13px;margin:40px}button{font-size:16px}</style>
+</head>
+<body>
+<h2>Fixture site</h2>
+<p>This is a paragraph of 13px body text used to judge how crisp recorded text looks in video. The quick brown fox jumps over the lazy dog.</p>
+<button id="inc">Increment</button> Count: <span id="count">0</span>
+<p><input id="name" placeholder="Name"> <label><input type="checkbox" id="agree"> I agree</label></p>
+<p><a id="next" href="next.html">Next</a></p>
+<div style="height:1800px"></div>
+<script>document.getElementById('inc').onclick=()=>{const c=document.getElementById('count');c.textContent=+c.textContent+1}</script>
+</body>
+</html>

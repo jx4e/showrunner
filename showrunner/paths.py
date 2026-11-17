@@ -1,0 +1,26 @@
+"""Where showrunner keeps things.
+
+The package holds only code and bundled assets (skill, example, check script).
+Everything personal - API key and voice ID, saved logins, demo scripts,
+environment notes, audio and video - lives in DATA_DIR: ~/.showrunner, or
+$SHOWRUNNER_HOME if set.
+"""
+
+import os
+from pathlib import Path
+
+PACKAGE_DIR = Path(__file__).resolve().parent
+SKILL_DIR = PACKAGE_DIR / "skill"
+EXAMPLE_DEMO = SKILL_DIR / "example_demo.py"
+EXAMPLE_SITE = PACKAGE_DIR / "example_site"
+CHECK_SCRIPT = PACKAGE_DIR / "check_video.sh"
+
+DATA_DIR = Path(os.environ.get("SHOWRUNNER_HOME", "~/.showrunner")).expanduser()
+ENV_FILE = DATA_DIR / ".env"
+AUTH_DIR = DATA_DIR / "auth"
+DEMOS_DIR = DATA_DIR / "demos"
+ENV_CHECKS_DIR = DATA_DIR / "env-checks"
+MEDIA_DIR = DATA_DIR / "media"
+CACHE_DIR = MEDIA_DIR / "voiceovers"
+
+CLAUDE_SKILL_TARGET = Path("~/.claude/skills/showrunner-demo").expanduser()
