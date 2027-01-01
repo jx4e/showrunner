@@ -125,3 +125,11 @@ def test_summarize_finds_what_went_wrong():
                      "Call log:\n  - waiting for locator(\"#x\")\n") \
         == "TimeoutError: Page.click: Timeout 1000ms exceeded."
     assert summarize("") == "No details were saved."
+
+
+def test_half_written_videos_are_not_listed(library):
+    """`record` and `render` write a part file next to the video, then rename it."""
+    make_video(library.folder / "a/a.dry.mp4", date=1000)
+    (library.folder / "a/a.dry.1a2b3c4d.part.mp4").write_bytes(b"half a video")
+    (library.folder / "a/a.5e6f7a8b.part.mp4").write_bytes(b"half a video")
+    assert [v["kind"] for v in library.demos()[0]["videos"]] == ["dry"]

@@ -65,6 +65,8 @@ class Library:
             return []
         found = []
         for entry in folder.glob("[!.]*.mp4"):
+            if entry.name.endswith(".part.mp4"):  # still being written, see render.mux
+                continue
             path = inside(folder, entry)
             if path and (s := _stat(path)):
                 kind = "dry" if entry.name.endswith(".dry.mp4") else "real"
