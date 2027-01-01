@@ -8,6 +8,8 @@
     if (window.top !== window || window.__showrunner) return;
     const ID = '__showrunner_cursor', RING = '__showrunner_ring', KEY = '__showrunner_pos';
     const Z = '2147483647';
+    const ACCENT = '__ACCENT__';  // filled in by capture.cursor_script
+    const tint = (pct) => `color-mix(in srgb, ${ACCENT} ${pct}%, transparent)`;
     let pos = { x: 960, y: 540 };
     try {
       const s = JSON.parse(sessionStorage.getItem(KEY) || 'null');
@@ -80,8 +82,8 @@
       },
       pulse() {
         const d = overlay('__showrunner_pulse', pos.x - 20, pos.y - 20, 40, 40, {
-          borderRadius: '50%', border: '3px solid rgba(255,80,60,0.9)',
-          background: 'rgba(255,80,60,0.25)',
+          borderRadius: '50%', border: `3px solid ${tint(90)}`,
+          background: tint(25),
         });
         if (!d) return;
         const a = d.animate([{ transform: 'scale(0.3)', opacity: 1 },
@@ -92,8 +94,8 @@
       ring(rect, ms) {
         const pad = 6;
         const d = overlay(RING, rect.x - pad, rect.y - pad, rect.width + 2 * pad, rect.height + 2 * pad, {
-          border: '4px solid #ff3d71', borderRadius: '8px',
-          boxShadow: '0 0 0 3px rgba(255,61,113,0.25), 0 0 14px rgba(255,61,113,0.6)',
+          border: `4px solid ${ACCENT}`, borderRadius: '8px',
+          boxShadow: `0 0 0 3px ${tint(25)}, 0 0 14px ${tint(60)}`,
         });
         if (!d) return;
         const fade = Math.min(300, ms / 2);

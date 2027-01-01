@@ -23,7 +23,7 @@ skips the voice, but it still drives the real local app and everything it's conn
 
 | Fact | Consequence |
 |---|---|
-| Invoke from any repo: `showrunner <record\|login\|snapshot\|check\|credits> ...` | If `showrunner` isn't found, ask the user to install it (`uv tool install` from the showrunner repo, then `showrunner setup`); never copy showrunner into the app repo |
+| Invoke from any repo: `showrunner <record\|theme\|login\|snapshot\|check\|credits> ...` | If `showrunner` isn't found, ask the user to install it (`uv tool install` from the showrunner repo, then `showrunner setup`); never copy showrunner into the app repo |
 | Demo files: `~/.showrunner/demos/<name>.py`; `record <name>` finds them by bare name | Demo scripts never go inside the app repo |
 | Outputs: `~/.showrunner/media/demos/<name>/<name>.mp4`; dry runs `<name>.dry.mp4` | Previous outputs for that name are deleted at the start of each record |
 | On failure: **no mp4**; `error.txt` (traceback) + `error.png` (screenshot at the failure, when the browser got that far) in the output dir | Read both before changing anything |
@@ -48,6 +48,7 @@ DEMO = {
     "signed_in_selector": "nav [data-testid=avatar]",  # set it whenever auth is set
     "voice": "pr",                    # "pr" for PRs, "client" for client demos
     # "captions": False,              # on by default, made from NARRATION
+    # "theme": "acme",               # only if the user has or wants one; see Themes
     # "allow_remote": True,           # only for non-localhost, with user approval
 }
 
@@ -89,6 +90,18 @@ Visual helpers:
 - `title(heading, subtitle="", seconds=2.5, key=None)`: full-screen card. Pass `key` to speak
   that narration line over the card. Call it in `run`, between `voiceover` blocks, never in `setup`.
 - Captions are added to every line automatically, along the bottom of the video.
+
+## Themes
+
+A theme restyles title cards, captions, and the ring and click-pulse color. Leave `theme` out
+unless the user asks for one: their default, if any, applies by itself. To make one:
+
+1. `showrunner theme new <name>` prints the path of a starter `theme.css`. Edit the variables
+   first; add `.card` / `.caption` rules only if those aren't enough. To match an app, take colors
+   and fonts from its source. Copy fonts and logos into the theme's folder and use relative URLs.
+2. `showrunner theme preview <name>` prints a PNG path. **Read it** and check: text contrast on the
+   card and caption, caption still two lines at most, ring visible on a light page, logo size.
+3. Set `DEMO["theme"] = "<name>"`. Re-recording with a new theme costs no credits if the audio is cached.
 
 ## Plan the story first
 
@@ -205,6 +218,7 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | A new tab or popup (`target=_blank`, OAuth) is missing from the video | New tabs and popups are not recorded; keep the demo in one tab |
 | Teardown actions missing from the video | Expected: `teardown()` runs off camera, the video ends when the last line finishes |
 | Video much longer than intended | Narration over budget (2.6 words/s) or long pauses. Cut words first |
+| `no theme ...` / `theme ... couldn't load` | Wrong theme name, or `theme.css` points at a font or image that isn't in its folder |
 | Long silence in the final | A slow step without narration over it; extend the line covering it |
 | Credits burned during iteration | Ran without `--dry-run` before the dry run looked right |
 | Duplicate records / different state between runs | Demo writes data without unique names or a `setup` reset |

@@ -1,0 +1,127 @@
+"""Themes: one CSS file, with any fonts and images beside it, that restyles the overlays.
+
+Title cards and captions are styled by the CSS directly. The highlight ring and click
+pulse are drawn inside the recorded app with inline styles (its CSP could block a
+stylesheet), so only the --accent color reaches them: see `read_accent`.
+"""
+import html
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from playwright.sync_api import Browser, Page
+
+from . import paths
+
+DEFAULT = "default"
+BASE_CSS = paths.PACKAGE_DIR / "theme" / "base.css"
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+
+STARTER = """\
+/* Theme for showrunner videos. Put fonts and images in this folder and use relative URLs.
+   Preview it with: showrunner theme preview {name}
+   Delete any line to go back to the default for it. */
+
+/* @font-face {{ font-family: "My Font"; src: url("MyFont.woff2"); }} */
+
+{variables}
+
+/* Anything else is plain CSS. The markup is:
+     <div class="card"><h1>Heading</h1><p>Subtitle</p></div>      (1920x1080)
+     <div class="caption">One or two lines of narration</div>
+
+.card {{ align-items: flex-start; text-align: left; }}
+.card::before {{ content: url("logo.svg"); margin-bottom: 48px; }}
+.caption {{ border-radius: 0; }}
+*/
+"""
+
+
+class ThemeError(Exception):
+    """A theme is missing, badly named, or refers to something that doesn't load."""
+
+
+@dataclass(frozen=True)
+class Theme:
+    name: str = DEFAULT
+    css: Path | None = None  # None: just the default look
+
+
+def _css_path(name: str) -> Path:
+    if not NAME.fullmatch(name):
+        raise ThemeError(f"bad theme name {name!r}: use letters, digits, - and _")
+    return paths.THEMES_DIR / name / "theme.css"
+
+
+def find_theme(name: str | None = None) -> Theme:
+    """The named theme, else $SHOWRUNNER_THEME, else the default look."""
+    name = name or os.environ.get("SHOWRUNNER_THEME") or DEFAULT
+    if name == DEFAULT:
+        return Theme()
+    css = _css_path(name)
+    if not css.is_file():
+        raise ThemeError(f"no theme {name!r} ({css} not found); "
+                         f"create it with `showrunner theme new {name}`")
+    return Theme(name, css)
+
+
+def create_theme(name: str) -> Path:
+    css = _css_path(name)
+    if name == DEFAULT:
+        raise ThemeError(f"{DEFAULT!r} is the built-in theme; pick another name")
+    if css.exists():
+        raise ThemeError(f"theme {name!r} already exists: {css}")
+    variables = re.search(r":root \{.*?\n\}", BASE_CSS.read_text(), re.DOTALL).group()
+    css.parent.mkdir(parents=True, exist_ok=True)
+    css.write_text(STARTER.format(name=name, variables=variables))
+    return css
+
+
+def show(page: Page, work: Path, theme: Theme, body: str) -> None:
+    """Load `body` styled by `theme`; raise ThemeError if a font or image doesn't load.
+
+    It is a real file, not set_content, so that the theme's file:// assets may load.
+    """
+    sheets = "".join(f'<link rel="stylesheet" href="{html.escape(css.as_uri())}">'
+                     for css in (BASE_CSS, theme.css) if css)
+    path = work / "overlay.html"
+    path.write_text(f'<!doctype html><meta charset="utf-8">{sheets}'
+                    f'<body style="margin:0;background:none">{body}', encoding="utf-8")
+    failed: list[str] = []
+
+    def on_failed(request):
+        failed.append(request.url)
+
+    def on_response(response):
+        if response.status >= 400:
+            failed.append(response.url)
+
+    page.on("requestfailed", on_failed)
+    page.on("response", on_response)
+    try:
+        page.goto(path.as_uri())
+        failed += page.evaluate("""async () => {
+            await document.fonts.ready;
+            return [...document.fonts].filter(f => f.status === 'error').map(f => `font ${f.family}`);
+        }""")
+    finally:
+        page.remove_listener("requestfailed", on_failed)
+        page.remove_listener("response", on_response)
+    if failed:
+        raise ThemeError(f"theme {theme.name!r} couldn't load: {', '.join(dict.fromkeys(failed))}")
+
+
+def read_accent(browser: Browser, work: Path, theme: Theme) -> str:
+    """The theme's --accent. Also loads its fonts and images, so a broken theme fails early."""
+    context = browser.new_context()
+    try:
+        page = context.new_page()
+        show(page, work, theme, "<div class=card><h1>A</h1><p>A</p></div><div class=caption>A</div>")
+        accent = page.evaluate(
+            "() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")
+        if not page.evaluate("c => CSS.supports('color', c)", accent):
+            raise ThemeError(f"theme {theme.name!r}: --accent must be a color, got {accent!r}")
+        return accent
+    finally:
+        context.close()

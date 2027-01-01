@@ -54,9 +54,11 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
 | `.env` | ElevenLabs key and voice ID |
 | `auth/<profile>.json` | saved signed-in browser sessions (mode 0600) |
 | `demos/<name>.py` | demo scripts |
+| `themes/<name>/theme.css` | themes, with their fonts and images beside them |
 | `env-checks/<repo>.md` | the skill's environment safety notes for each app |
 | `media/demos/<name>/` | videos (`<name>.mp4`, dry runs `<name>.dry.mp4`; `error.txt`/`error.png` on failure) |
 | `media/voiceovers/` | cached audio; delete it and every line is billed again |
+| `media/themes/` | theme previews |
 | `media/snapshots/` | screenshots from `snapshot` |
 
 ## Commands
@@ -68,6 +70,8 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
 - `record <name-or-path> [--dry-run]`: a bare name means `~/.showrunner/demos/<name>.py`.
   - **Dry-run first.** A real run prints how many characters were newly generated.
   - `SHOWRUNNER_DRY_RUN=1` also forces a dry run.
+- `theme new <name>`: creates a theme for you to edit.
+- `theme preview [name]`: draws the theme to a PNG, without recording anything.
 - `check <video>`: prints duration, size, audio and gap info, and the path of a contact sheet PNG.
 - `credits`: shows how many ElevenLabs characters you have left.
 
@@ -76,12 +80,23 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
 A demo defines:
 - `NARRATION`: a list of `(key, text)` pairs;
 - `run(demo)`;
-- `DEMO`: `base_url`, `voice` (`"pr"` or `"client"`), and optionally `auth`, `signed_in_selector`, `allow_remote` and `captions` (on by default; `False` turns them off);
+- `DEMO`: `base_url`, `voice` (`"pr"` or `"client"`), and optionally `auth`, `signed_in_selector`, `allow_remote`, `theme` and `captions` (on by default; `False` turns them off);
 - optionally, `setup(demo)` and `teardown(demo)`.
 
 Inside `run`, `demo.zoom(locator)` and `demo.zoom_out()` move the camera, and `demo.title("Heading", "Subtitle")` shows a full-screen card.
 
 See [`showrunner/skill/example_demo.py`](showrunner/skill/example_demo.py), and [`showrunner/skill/SKILL.md`](showrunner/skill/SKILL.md) for the full rules.
+
+## Themes
+
+A theme is a CSS file that restyles title cards, captions, and the color of the highlight ring and click pulse.
+
+1. `showrunner theme new acme` creates `~/.showrunner/themes/acme/theme.css`, filled in with the default colors and font.
+2. Edit it, or ask Claude to match it to your site. Most themes only change the variables at the top; any other CSS for `.card` and `.caption` works too. Put fonts and images in the same folder and use relative URLs.
+3. `showrunner theme preview acme` prints the path of a PNG showing the result.
+4. Use it with `"theme": "acme"` in a video's `DEMO`, or for every video with `SHOWRUNNER_THEME=acme` in `~/.showrunner/.env`. `"theme": "default"` is the built-in look.
+
+The ring and pulse only take their color (`--accent`) from the theme. Captions are split by character count, so check the preview if you make their text larger.
 
 ## Developing
 

@@ -1,0 +1,25 @@
+/* Showrunner's default look. Loaded before every theme, so a theme only states what it changes. */
+:root {
+  --font: system-ui, sans-serif;
+  --text: #fff;
+  --muted: #b6bdcc;                         /* title card subtitle */
+  --card-background: linear-gradient(135deg, #151a26, #252d42);
+  --caption-background: rgba(12, 15, 22, .82);
+  --accent: #ff3d71;                        /* highlight ring and click pulse: a plain color */
+}
+
+.card, .caption { box-sizing: border-box; font-family: var(--font); color: var(--text); text-align: center; text-wrap: balance; }
+
+.card {
+  width: 1920px; height: 1080px; padding: 0 200px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: var(--card-background);
+}
+.card h1 { font-size: 96px; line-height: 1.1; letter-spacing: -.02em; margin: 0; }
+.card p { font-size: 42px; margin: 28px 0 0; color: var(--muted); }
+
+.caption {
+  width: max-content; max-width: 1240px; padding: 14px 28px; border-radius: 12px;
+  font-size: 38px; line-height: 1.35; font-weight: 500;
+  background: var(--caption-background);
+}

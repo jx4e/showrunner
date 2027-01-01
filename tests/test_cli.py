@@ -174,7 +174,8 @@ def test_login_saves_indexed_db_with_0600(dirs, monkeypatch, tmp_path):
 def home(tmp_path, monkeypatch):
     data = tmp_path / "data"
     for name, sub in [("DATA_DIR", ""), ("AUTH_DIR", "auth"), ("DEMOS_DIR", "demos"),
-                      ("ENV_CHECKS_DIR", "env-checks"), ("MEDIA_DIR", "media")]:
+                      ("ENV_CHECKS_DIR", "env-checks"), ("THEMES_DIR", "themes"),
+                      ("MEDIA_DIR", "media")]:
         monkeypatch.setattr(paths, name, data / sub if sub else data)
     monkeypatch.setattr(paths, "ENV_FILE", data / ".env")
     monkeypatch.setattr(paths, "CLAUDE_SKILL_TARGET", tmp_path / "skills" / "showrunner-demo")
