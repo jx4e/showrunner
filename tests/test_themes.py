@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 from showrunner import cli, paths, runner
 from showrunner.capture import DEFAULT_ACCENT, cursor_script
 from showrunner.overlays import Caption, Card, render_overlays
-from showrunner.themes import Theme, ThemeError, create_theme, find_theme, read_accent
+from showrunner.themes import Theme, ThemeError, create_theme, find_theme, read_colors
 
 
 @pytest.fixture(autouse=True)
@@ -68,8 +68,13 @@ def test_new_theme_looks_like_the_default(browser, tmp_path):
 
 
 def test_default_accent_matches_css(browser, tmp_path):
-    assert read_accent(browser, tmp_path, Theme()) == DEFAULT_ACCENT
-    assert "__ACCENT__" not in cursor_script()
+    assert read_colors(browser, tmp_path, Theme()) == (DEFAULT_ACCENT, DEFAULT_ACCENT)
+    assert "_COLOR__" not in cursor_script()
+
+
+def test_ring_and_click_colors_can_differ(browser, tmp_path):
+    theme = write_theme(":root { --accent: red; --click-color: blue; }")
+    assert read_colors(browser, tmp_path, theme) == ("red", "blue")
 
 
 def test_theme_styles_card_with_local_image(browser, tmp_path):
@@ -89,7 +94,7 @@ def test_theme_styles_card_with_local_image(browser, tmp_path):
 ])
 def test_broken_theme_is_reported(browser, tmp_path, css, message):
     with pytest.raises(ThemeError, match=message):
-        read_accent(browser, tmp_path, write_theme(css))
+        read_colors(browser, tmp_path, write_theme(css))
 
 
 def test_record_uses_theme(tmp_path, site_url):

@@ -8,8 +8,8 @@
     if (window.top !== window || window.__showrunner) return;
     const ID = '__showrunner_cursor', RING = '__showrunner_ring', KEY = '__showrunner_pos';
     const Z = '2147483647';
-    const ACCENT = '__ACCENT__';  // filled in by capture.cursor_script
-    const tint = (pct) => `color-mix(in srgb, ${ACCENT} ${pct}%, transparent)`;
+    const RING_COLOR = '__RING_COLOR__', CLICK_COLOR = '__CLICK_COLOR__';  // filled in by capture.cursor_script
+    const tint = (color, pct) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
     let pos = { x: 960, y: 540 };
     try {
       const s = JSON.parse(sessionStorage.getItem(KEY) || 'null');
@@ -82,8 +82,8 @@
       },
       pulse() {
         const d = overlay('__showrunner_pulse', pos.x - 20, pos.y - 20, 40, 40, {
-          borderRadius: '50%', border: `3px solid ${tint(90)}`,
-          background: tint(25),
+          borderRadius: '50%', border: `3px solid ${tint(CLICK_COLOR, 90)}`,
+          background: tint(CLICK_COLOR, 25),
         });
         if (!d) return;
         const a = d.animate([{ transform: 'scale(0.3)', opacity: 1 },
@@ -94,8 +94,8 @@
       ring(rect, ms) {
         const pad = 6;
         const d = overlay(RING, rect.x - pad, rect.y - pad, rect.width + 2 * pad, rect.height + 2 * pad, {
-          border: `4px solid ${ACCENT}`, borderRadius: '8px',
-          boxShadow: `0 0 0 3px ${tint(25)}, 0 0 14px ${tint(60)}`,
+          border: `4px solid ${RING_COLOR}`, borderRadius: '8px',
+          boxShadow: `0 0 0 3px ${tint(RING_COLOR, 25)}, 0 0 14px ${tint(RING_COLOR, 60)}`,
         });
         if (!d) return;
         const fade = Math.min(300, ms / 2);

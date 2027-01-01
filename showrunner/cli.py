@@ -122,6 +122,23 @@ def cmd_theme_preview(args) -> int:
     return 0
 
 
+def cmd_theme_edit(args) -> int:
+    import threading
+    import webbrowser
+
+    from .theme_editor import serve_editor
+
+    with serve_editor(themes.find_theme(args.name), args.port) as url:
+        print(f"editing at {url} (Ctrl-C to stop)", flush=True)
+        if not args.no_open:
+            webbrowser.open(url)
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            print()
+    return 0
+
+
 def cmd_check(args) -> int:
     return subprocess.run(["bash", str(paths.CHECK_SCRIPT), args.video]).returncode
 
@@ -260,11 +277,16 @@ def main(argv: list[str] | None = None) -> int:
                    help="no ElevenLabs calls; silent estimated timing")
     p.set_defaults(fn=cmd_record)
 
-    p = sub.add_parser("theme", help="create or preview a video theme")
+    p = sub.add_parser("theme", help="create, edit or preview a video theme")
     theme_sub = p.add_subparsers(dest="theme_cmd", required=True)
     p = theme_sub.add_parser("new", help="create ~/.showrunner/themes/<name>/theme.css")
     p.add_argument("name")
     p.set_defaults(fn=cmd_theme_new)
+    p = theme_sub.add_parser("edit", help="change a theme in your browser with a live preview")
+    p.add_argument("name", nargs="?", help="default: the theme videos use when they don't set one")
+    p.add_argument("--no-open", action="store_true", help="print the URL without opening it")
+    p.add_argument("--port", type=int, default=0, help="default: any free port")
+    p.set_defaults(fn=cmd_theme_edit)
     p = theme_sub.add_parser("preview", help="draw a theme's card, caption and ring to a PNG")
     p.add_argument("name", nargs="?", help="default: the theme videos use when they don't set one")
     p.set_defaults(fn=cmd_theme_preview)
