@@ -1,7 +1,9 @@
 import json
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 
@@ -65,5 +67,23 @@ def test_mux_failure_leaves_no_file(media, tmp_path):
     out = tmp_path / "out.mp4"
     with pytest.raises(subprocess.CalledProcessError):
         mux(video, [Cue(tmp_path / "missing.mp3", 1.0)], out)
-    assert not out.exists()
-    assert not out.with_suffix(".part.mp4").exists()
+    assert not list(tmp_path.glob("out*"))
+
+
+def test_two_muxes_of_one_output_at_once_leave_a_whole_video(media, tmp_path, monkeypatch):
+    video, _ = media
+    run, both_written = subprocess.run, Barrier(2, timeout=60)
+
+    def run_then_wait(*args, **kwargs):
+        result = run(*args, **kwargs)
+        both_written.wait()  # neither renames until both ffmpegs are done, so they overlap
+        return result
+
+    out = tmp_path / "out.mp4"
+    with monkeypatch.context() as patched, ThreadPoolExecutor(2) as pool:
+        patched.setattr("showrunner.video.render.subprocess.run", run_then_wait)
+        for done in [pool.submit(mux, video, [], out) for _ in range(2)]:
+            assert done.result() == out
+    ff("-xerror", "-i", str(out), "-f", "null", "-")
+    assert abs(float(probe(out)["format"]["duration"]) - 6.0) < 0.15
+    assert list(tmp_path.glob("out*")) == [out]
