@@ -4,7 +4,7 @@ import pytest
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
-from showrunner.capture import Capture
+from showrunner.recording.capture import Capture
 
 
 @pytest.fixture(scope="module")

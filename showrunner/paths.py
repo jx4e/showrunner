@@ -12,8 +12,8 @@ from pathlib import Path
 PACKAGE_DIR = Path(__file__).resolve().parent
 SKILL_DIR = PACKAGE_DIR / "skill"
 EXAMPLE_DEMO = SKILL_DIR / "example_demo.py"
-EXAMPLE_SITE = PACKAGE_DIR / "example_site"
-CHECK_SCRIPT = PACKAGE_DIR / "check_video.sh"
+EXAMPLE_SITE = PACKAGE_DIR / "example" / "site"
+CHECK_SCRIPT = PACKAGE_DIR / "video" / "check_video.sh"
 
 DATA_DIR = Path(os.environ.get("SHOWRUNNER_HOME", "~/.showrunner")).expanduser()
 ENV_FILE = DATA_DIR / ".env"

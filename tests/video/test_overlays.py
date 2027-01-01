@@ -4,9 +4,9 @@ import pytest
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
-from showrunner.overlays import (CAPTION_CHARS, Caption, Card, caption_cues, render_overlays,
+from showrunner.video.overlays import (CAPTION_CHARS, Caption, Card, caption_cues, render_overlays,
                                  split_caption)
-from showrunner.render import Overlay, View, Zoom, mux
+from showrunner.video.render import Overlay, View, Zoom, mux
 
 
 def test_split_caption_keeps_words_and_balances():

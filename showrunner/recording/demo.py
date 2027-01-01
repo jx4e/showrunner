@@ -12,8 +12,8 @@ from pathlib import Path
 from playwright.sync_api import Locator, Page
 
 from .capture import Capture
-from .overlays import FADE, Card
-from .render import Cue, View, Zoom
+from ..video.overlays import FADE, Card
+from ..video.render import Cue, View, Zoom
 
 DEFAULT_PAD = 0.25
 WIDTH, HEIGHT = 1920, 1080

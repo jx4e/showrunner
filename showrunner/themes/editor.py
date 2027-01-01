@@ -15,9 +15,9 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from .capture import cursor_script
-from .overlays import CAPTION_BOTTOM, CAPTION_CHARS, CAPTION_MARGIN
-from .themes import BASE_CSS, DEFAULT, Theme, ThemeError
+from ..recording.capture import cursor_script
+from ..video.overlays import CAPTION_BOTTOM, CAPTION_CHARS, CAPTION_MARGIN
+from .theme import BASE_CSS, DEFAULT, Theme, ThemeError
 
 OPAQUE = re.compile(r"""/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'"""
                     r"""|url\(\s*(?!["'\s])[^)]*\)""", re.DOTALL)
@@ -169,7 +169,7 @@ class _Editor:
                 .replace("__CONFIG__", config.replace("<", "\\u003c")))
 
     def frame(self) -> str:
-        """The live version of theme_preview's PNG: same markup and CSS as a recording."""
+        """The live version of preview.py's PNG: same markup and CSS as a recording."""
         # cursor.js stays out of iframes when recording; here the iframe is the point
         script = cursor_script("var(--ring-color)", "var(--click-color)").replace("window.top !== window || ", "")
         return f"""<!doctype html><meta charset="utf-8">

@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from showrunner.demo import Demo, NarrationError
-from showrunner.render import Cue, View
+from showrunner.recording.demo import Demo, NarrationError
+from showrunner.video.render import Cue, View
 
 
 class FakeCapture:

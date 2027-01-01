@@ -1,4 +1,4 @@
-"""Example demo: a small page bundled with showrunner (showrunner/example_site/).
+"""Example demo: a small page bundled with showrunner (showrunner/example/site/).
 
 `showrunner selftest` serves that page and dry-runs this demo against it.
 Use it as the reference shape for a new demo.

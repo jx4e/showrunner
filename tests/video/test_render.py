@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from showrunner.render import Cue, mux
+from showrunner.video.render import Cue, mux
 
 
 def ff(*args):

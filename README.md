@@ -103,6 +103,17 @@ The ring and pulse only take their colors from the theme (`--accent`, or `--ring
 
 ## Developing
 
+| Folder in `showrunner/` | What |
+|---|---|
+| `cli.py`, `paths.py` | the commands, and where files are kept |
+| `recording/` | runs a demo in the browser, captures it and generates the narration |
+| `video/` | builds the mp4: zooms, title cards, captions, audio; also the `check` script |
+| `themes/` | theme loading, the live editor and the PNG preview |
+| `example/` | the sample site used by `selftest` and the tests |
+| `skill/` | the Claude Code skill and its example demo |
+
+`tests/` has the same layout.
+
 ```
 git clone https://github.com/jx4e/showrunner && cd showrunner
 uv sync

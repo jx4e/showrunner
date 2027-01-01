@@ -10,8 +10,8 @@ from pathlib import Path
 
 from playwright.sync_api import Browser
 
+from ..themes.theme import Theme, show
 from .render import Overlay
-from .themes import Theme, show
 
 FADE = 0.3
 CAPTION_CHARS = 84  # per caption: about two lines on screen

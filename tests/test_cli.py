@@ -62,7 +62,7 @@ def test_record_missing_demo_returns_2(dirs, capsys):
 
 
 def test_chars_generated_counts_only_uncached(dirs, monkeypatch, capsys, tmp_path):
-    from showrunner import voiceover
+    from showrunner.recording import voiceover
     shutil.copy(FIXTURES / "ok_demo.py", dirs / "fixture.py")
     monkeypatch.setattr(voiceover, "CACHE_DIR", tmp_path / "cache")
     monkeypatch.setenv("ELEVENLABS_API_KEY", "test-key")
@@ -96,7 +96,7 @@ def test_chars_generated_counts_only_uncached(dirs, monkeypatch, capsys, tmp_pat
 ])
 def test_record_missing_settings_keeps_old_video(dirs, monkeypatch, capsys, tmp_path,
                                                  key, voice, named):
-    from showrunner import voiceover
+    from showrunner.recording import voiceover
     shutil.copy(FIXTURES / "ok_demo.py", dirs / "fixture.py")
     monkeypatch.setattr(voiceover, "CACHE_DIR", tmp_path / "cache")
     monkeypatch.setenv("ELEVENLABS_API_KEY", key)

@@ -27,13 +27,13 @@ from urllib.parse import urlparse
 from playwright.sync_api import Page, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
+from ..paths import AUTH_DIR
+from ..themes.theme import find_theme, read_colors
+from ..video.overlays import caption_cues, render_overlays
+from ..video.render import mux
 from . import voiceover
 from .capture import LAUNCH_ARGS, ZOOM_SCALE, Capture
 from .demo import AuthExpired, Demo, DevServerDown, NarrationError, RemoteURLRefused
-from .overlays import caption_cues, render_overlays
-from .paths import AUTH_DIR
-from .render import mux
-from .themes import find_theme, read_colors
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 ROUTE_LOCAL_HOSTS = LOCAL_HOSTS | {"::1"}
