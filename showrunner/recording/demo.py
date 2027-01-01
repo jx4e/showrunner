@@ -19,6 +19,7 @@ DEFAULT_PAD = 0.25
 WIDTH, HEIGHT = 1920, 1080
 AUTO_ZOOM_MAX = 2.0  # capture is 2x, so this is the sharpest full zoom
 ZOOM_MARGIN = 60
+PULSE_SECONDS = 0.45  # as in cursor.js
 
 
 class NarrationError(Exception):
@@ -49,6 +50,8 @@ class Demo:
         self.zooms: list[Zoom] = []
         self.cards: list[Card] = []
         self.spoken: dict[str, tuple[float, float]] = {}  # key -> (start, duration)
+        self.rings: list[tuple[float, float]] = []  # (start, end) of each highlight ring
+        self.pulses: list[tuple[float, float]] = []  # and of each click pulse
         self._view = View()
         self.first_cue_at: float | None = None
         self._capture = capture
@@ -143,6 +146,8 @@ class Demo:
             self.page.evaluate(
                 "([x, y, ms]) => window.__showrunner.moveTo(x, y, ms)",
                 [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, glide_ms])
+            at = self._capture.elapsed()
+            self.pulses.append((at, at + PULSE_SECONDS))
             self.page.evaluate("() => window.__showrunner.pulse()")
             self.page.wait_for_timeout(120)
         locator.click()
@@ -157,6 +162,8 @@ class Demo:
         box = locator.bounding_box()
         if box is not None:
             self._keep_in_view(box)
+            at = self._capture.elapsed()
+            self.rings.append((at, at + ms / 1000))
             self.page.evaluate("([r, ms]) => window.__showrunner.ring(r, ms)", [box, ms])
         self.page.wait_for_timeout(ms)
 

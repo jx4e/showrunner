@@ -1,4 +1,4 @@
-"""showrunner command line: setup, selftest, record, theme, login, snapshot, check, credits."""
+"""showrunner command line: one cmd_ function per command (see `main`)."""
 import argparse
 import os
 import shutil
@@ -12,17 +12,22 @@ from urllib.parse import urlparse
 from . import paths
 from .recording import runner, voiceover
 from .recording.demo import AuthExpired, DevServerDown, NarrationError, RemoteURLRefused
+from .recording.saved import RecordingError
 from .themes import theme as themes
+from .video.rebuild import rebuild
 
 KNOWN_ERRORS = (NarrationError, AuthExpired, RemoteURLRefused, DevServerDown,
-                voiceover.MissingSettings, themes.ThemeError)
+                voiceover.MissingSettings, themes.ThemeError, RecordingError)
+
+
+def _demo_path(name_or_path: str) -> Path:
+    if name_or_path.endswith(".py") or os.sep in name_or_path:
+        return Path(name_or_path).expanduser()
+    return paths.DEMOS_DIR / f"{name_or_path}.py"
 
 
 def _resolve_demo(name_or_path: str) -> Path:
-    if name_or_path.endswith(".py") or os.sep in name_or_path:
-        path = Path(name_or_path).expanduser()
-    else:
-        path = paths.DEMOS_DIR / f"{name_or_path}.py"
+    path = _demo_path(name_or_path)
     if not path.is_file():
         raise FileNotFoundError(f"demo not found: {path}")
     return path
@@ -49,6 +54,12 @@ def cmd_record(args) -> int:
     print(out)
     if chars is not None:
         print(f"characters generated: {chars}")
+    return 0
+
+
+def cmd_render(args) -> int:
+    name = _demo_path(args.demo).resolve().stem  # the script itself isn't needed
+    print(rebuild(paths.MEDIA_DIR / "demos" / name, name, args.dry_run, args.theme))
     return 0
 
 
@@ -274,6 +285,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dry-run", action="store_true",
                    help="no ElevenLabs calls; silent estimated timing")
     p.set_defaults(fn=cmd_record)
+
+    p = sub.add_parser("render", help="rebuild a demo's mp4 from its last recording")
+    p.add_argument("demo", help="demo name or path, as for record; the script isn't run")
+    p.add_argument("--dry-run", action="store_true", help="rebuild the dry run's video")
+    p.add_argument("--theme", help="default: the theme it was recorded with")
+    p.set_defaults(fn=cmd_render)
 
     p = sub.add_parser("theme", help="create or edit a video theme")
     theme_sub = p.add_subparsers(dest="theme_cmd", required=True)
