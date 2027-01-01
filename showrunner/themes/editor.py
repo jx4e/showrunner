@@ -21,6 +21,7 @@ from playwright.sync_api import sync_playwright
 
 from ..paths import UI_DIR
 from ..recording.capture import LAUNCH_ARGS, cursor_script
+from ..video.animation import settle, stopped_page
 from ..video.overlays import CAPTION_BOTTOM, CAPTION_CHARS, CAPTION_MARGIN
 from .theme import BASE_CSS, DEFAULT, Theme, ThemeError, read_colors
 
@@ -311,19 +312,24 @@ def serve_editor(theme: Theme, port: int = 0) -> Iterator[str]:
 
 
 def save_png(theme: Theme, out: Path) -> Path:
-    """Save the editor's preview as a 1920x2160 PNG, for looking at without a browser window."""
+    """Save the editor's preview as a 1920x2160 PNG, for looking at without a browser window.
+
+    A theme's animations are shown finished, or for endless ones, at the moment the rest finish.
+    """
     with serve_editor(theme) as url, sync_playwright() as pw, \
             tempfile.TemporaryDirectory() as work:
         browser = pw.chromium.launch(headless=True, args=LAUNCH_ARGS)
         try:
             read_colors(browser, Path(work), theme)  # the same checks a recording makes
-            page = browser.new_page(viewport={"width": 1920, "height": 2160})
+            page = stopped_page(browser.new_context(), height=2160)
             page.goto(url + "frame")
-            page.evaluate("""async () => {
-                await document.fonts.ready;
+            page.evaluate("document.fonts.ready.then(() => {})")
+            settle(page, ".card, .card *, .caption, .caption *")
+            page.evaluate("""() => {
                 Element.prototype.remove = () => {};  // hold a click pulse for the screenshot
                 window.__showrunner.pulse();
-                for (const a of document.getAnimations()) { a.pause(); a.currentTime = 150; }
+                for (const pulse of document.querySelectorAll('.__showrunner_pulse'))
+                    for (const a of pulse.getAnimations()) { a.pause(); a.currentTime = 150; }
             }""")
             out.parent.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(out), scale="css")

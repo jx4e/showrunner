@@ -10,6 +10,7 @@ from showrunner import cli, paths
 from showrunner.recording import runner
 from showrunner.recording.capture import DEFAULT_ACCENT, cursor_script
 from showrunner.video.overlays import Caption, Card, render_overlays
+from showrunner.themes.editor import save_png
 from showrunner.themes.theme import Theme, ThemeError, create_theme, find_theme, read_colors
 
 
@@ -86,6 +87,28 @@ def test_theme_styles_card_with_local_image(browser, tmp_path):
     img = Image.open(card.path).convert("RGB")
     assert img.getpixel((10, 10)) == (0, 0, 255)
     assert img.getpixel((1900, 1000)) == (0, 255, 0)
+
+
+def test_theme_can_animate_cards_and_captions(browser, tmp_path):
+    fade = "@keyframes fade { from { opacity: 0; } }"
+    theme = write_theme(f"{fade} .card h1, .caption {{ animation: fade .2s; }}")
+    cards, captions = [Card("Hi", "", 0, 2)], [Caption("Hello", 2, 4)]
+    moving = render_overlays(browser, tmp_path, cards, captions, 9, theme)
+    assert [o.animated for o in moving] == [True, True]
+    assert (moving[0].start, moving[0].end, moving[0].fade_out) == (0, 2, 0.3)
+    still = render_overlays(browser, tmp_path, cards, captions, 9)
+    assert [o.animated for o in still] == [False, False]
+    assert [o.path.name for o in still] == ["card0.png", "caption0.png"]
+
+
+def test_png_shows_animations_finished(tmp_path):
+    settled = ".card { --card-background: #00ff00; } .caption { background: #00ff00; }"
+    enter = "@keyframes enter { from { translate: 0 -900px; } }"
+    pictures = [Image.open(save_png(write_theme(css, name), tmp_path / f"{name}.png")).tobytes()
+                for name, css in (("still", settled),
+                                  ("slow", f"{settled} {enter} .card {{ animation: enter 60s 5s both; }}"
+                                           ".caption { animation: enter 90s; }"))]
+    assert pictures[0] == pictures[1]
 
 
 @pytest.mark.parametrize("css,message", [

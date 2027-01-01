@@ -37,6 +37,10 @@ STARTER = """\
 
 .card::before {{ content: url("logo.svg"); margin-bottom: 48px; }}
 .caption {{ border-radius: 0; }}
+
+   Animations play when the card or caption appears:
+@keyframes rise {{ from {{ opacity: 0; transform: translateY(40px); }} }}
+.card h1 {{ animation: rise .6s ease-out both; }}
 */
 """
 
