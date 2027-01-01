@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import traceback
+from contextlib import AbstractContextManager
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
@@ -15,9 +16,10 @@ from .recording.demo import AuthExpired, DevServerDown, NarrationError, RemoteUR
 from .recording.saved import RecordingError
 from .themes import theme as themes
 from .video.rebuild import rebuild
+from .web import ServerError
 
 KNOWN_ERRORS = (NarrationError, AuthExpired, RemoteURLRefused, DevServerDown,
-                voiceover.MissingSettings, themes.ThemeError, RecordingError)
+                voiceover.MissingSettings, themes.ThemeError, RecordingError, ServerError)
 
 
 def _demo_path(name_or_path: str) -> Path:
@@ -127,25 +129,36 @@ def cmd_theme_new(args) -> int:
     return 0
 
 
-def cmd_theme_edit(args) -> int:
+def _keep_serving(server: AbstractContextManager[str], what: str, no_open: bool) -> int:
+    """Run a local page until Ctrl-C."""
     import threading
     import webbrowser
 
-    from .themes.editor import save_png, serve_editor
-
-    theme = themes.find_theme(args.name)
-    if args.png:
-        print(save_png(theme, paths.MEDIA_DIR / "themes" / f"{theme.name}.png"))
-        return 0
-    with serve_editor(theme, args.port) as url:
-        print(f"editing at {url} (Ctrl-C to stop)", flush=True)
-        if not args.no_open:
+    with server as url:
+        print(f"{what} at {url} (Ctrl-C to stop)", flush=True)
+        if not no_open:
             webbrowser.open(url)
         try:
             threading.Event().wait()
         except KeyboardInterrupt:
             print()
     return 0
+
+
+def cmd_theme_edit(args) -> int:
+    from .themes.editor import save_png, serve_editor
+
+    theme = themes.find_theme(args.name)
+    if args.png:
+        print(save_png(theme, paths.MEDIA_DIR / "themes" / f"{theme.name}.png"))
+        return 0
+    return _keep_serving(serve_editor(theme, args.port), "editing", args.no_open)
+
+
+def cmd_app(args) -> int:
+    from .app.server import serve_app
+
+    return _keep_serving(serve_app(args.port), "showrunner is running", args.no_open)
 
 
 def cmd_check(args) -> int:
@@ -291,6 +304,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dry-run", action="store_true", help="rebuild the dry run's video")
     p.add_argument("--theme", help="default: the theme it was recorded with")
     p.set_defaults(fn=cmd_render)
+
+    p = sub.add_parser("app", help="browse and play your videos in your browser")
+    p.add_argument("--no-open", action="store_true", help="print the URL without opening it")
+    p.add_argument("--port", type=int, default=0, help="default: any free port")
+    p.set_defaults(fn=cmd_app)
 
     p = sub.add_parser("theme", help="create or edit a video theme")
     theme_sub = p.add_subparsers(dest="theme_cmd", required=True)

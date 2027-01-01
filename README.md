@@ -59,6 +59,7 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
 | `media/demos/<name>/` | videos (`<name>.mp4`, dry runs `<name>.dry.mp4`; `error.txt`/`error.png` on failure) |
 | `media/demos/<name>/recording/` | the latest raw recording and its timings (`recording.dry/` for dry runs), kept so `render` can rebuild the video without recording again. About 1 MB a minute for a simple app, 100 MB or more with constant movement. Safe to delete |
 | `media/voiceovers/` | cached audio; delete it and every line is billed again |
+| `media/thumbnails/` | pictures for `showrunner app`. Safe to delete |
 | `media/themes/` | pictures from `theme edit --png` |
 | `media/snapshots/` | screenshots from `snapshot` |
 
@@ -75,6 +76,7 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
   - `--dry-run` rebuilds the dry run's video.
   - `--theme` tries another look on the title cards and captions. Without it, the theme it was recorded with is used, including any edits you've made to it since.
   - The highlight ring and click pulse are part of the footage. If the theme changes their color, `render` warns you that you need to record again to see it.
+- `app [--no-open] [--port N]`: opens a page in your browser to browse and play your videos, and see why the last run of one failed. New recordings show up by themselves. Runs until you press Ctrl-C, and only on this machine.
 - `theme new <name>`: creates a theme for you to edit.
 - `theme edit [name] [--no-open] [--port N]`: opens the live editor, until you press Ctrl-C. With `--png`, saves a picture of its preview instead and exits.
 - `check <video>`: prints duration, size, audio and gap info, and the path of a contact sheet PNG.
@@ -119,16 +121,18 @@ The ring and pulse only take their colors from the theme (`--accent`, or `--ring
 | Folder in `showrunner/` | What |
 |---|---|
 | `cli.py`, `paths.py` | the commands, and where files are kept |
+| `web.py` | the local web server that the app and the theme editor share |
+| `app/` | `showrunner app`: finds the videos, and makes thumbnails |
 | `recording/` | runs a demo in the browser, captures it and generates the narration |
 | `video/` | builds the mp4: zooms, title cards, captions, animations, audio; also the `check` script |
 | `themes/` | theme loading and the live editor |
-| `ui/` | the built editor page; don't edit it, see below |
+| `ui/` | the built page for the app and the theme editor; don't edit it, see below |
 | `example/` | the sample site used by `selftest` and the tests |
 | `skill/` | the Claude Code skill and its example demo |
 
 `tests/` has the same layout.
 
-The editor page is a React app using [Astryx](https://astryx.atmeta.com), in `ui/` at the top of the repo. You only need Node to change it:
+The app and the theme editor are one React page using [Astryx](https://astryx.atmeta.com), in `ui/` at the top of the repo, with a folder for each screen in `ui/src/`. The server's `/config` says which one to show. You only need Node to change it:
 
 ```
 cd ui

@@ -23,7 +23,7 @@ skips the voice, but it still drives the real local app and everything it's conn
 
 | Fact | Consequence |
 |---|---|
-| Invoke from any repo: `showrunner <record\|render\|theme\|login\|snapshot\|check\|credits> ...` | If `showrunner` isn't found, ask the user to install it (`uv tool install` from the showrunner repo, then `showrunner setup`); never copy showrunner into the app repo |
+| Invoke from any repo: `showrunner <record\|render\|app\|theme\|login\|snapshot\|check\|credits> ...` | If `showrunner` isn't found, ask the user to install it (`uv tool install` from the showrunner repo, then `showrunner setup`); never copy showrunner into the app repo |
 | Demo files: `~/.showrunner/demos/<name>.py`; `record <name>` finds them by bare name | Demo scripts never go inside the app repo |
 | Outputs: `~/.showrunner/media/demos/<name>/<name>.mp4`; dry runs `<name>.dry.mp4` | Previous outputs for that name are deleted at the start of each record |
 | On failure: **no mp4**; `error.txt` (traceback) + `error.png` (screenshot at the failure, when the browser got that far) in the output dir | Read both before changing anything |
@@ -194,7 +194,8 @@ Rules the runner enforces or the video depends on:
    `narration gaps >2.5s: none`. Read the contact sheet again: real line lengths
    differ from estimates, so pacing shifts.
 9. **Report**: mp4 path, duration, size in MB (from `check`), characters
-   generated, and that you have **not listened to the audio**.
+   generated, and that you have **not listened to the audio**. Mention `showrunner app`, which
+   lets them browse and play all their videos. It runs until stopped, so leave starting it to them.
    If you stopped after the dry run, report its path, duration, size, what the contact
    sheet showed, "no audio yet (dry run)", and the estimated cost of a real run:
    `sum(len(t) for _, t in NARRATION)` characters, with the voice preset (`pr` ~0.5

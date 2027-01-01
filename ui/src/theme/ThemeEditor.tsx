@@ -6,6 +6,7 @@ import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+import './theme.css';
 import { CONTROLS } from './controls';
 import { PART_IDS, PARTS, type SampleId, type Setting } from './parts';
 import type { Session } from './session';

@@ -5,7 +5,6 @@ This is the server; the page is the React app in ui/, built into showrunner/ui/.
 theme.css stays the source of truth. The page polls for changes made in a text editor, and
 its own controls rewrite only the value of a variable, leaving the rest of the file alone.
 """
-import json
 import re
 import tempfile
 import threading
@@ -13,21 +12,19 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from http import HTTPStatus
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote
 
 from playwright.sync_api import sync_playwright
 
-from ..paths import UI_DIR
 from ..recording.capture import LAUNCH_ARGS, cursor_script
 from ..video.animation import settle, stopped_page
 from ..video.overlays import CAPTION_BOTTOM, CAPTION_CHARS, CAPTION_MARGIN
+from ..web import Handler, serve
 from .theme import BASE_CSS, DEFAULT, Theme, ThemeError, read_colors
 
 OPAQUE = re.compile(r"""/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'"""
                     r"""|url\(\s*(?!["'\s])[^)]*\)""", re.DOTALL)
-MAX_BODY = 100_000
 SAMPLES = {
     "heading": "Bulk export",
     "subtitle": "50 clients, one file",
@@ -173,8 +170,8 @@ class _Editor:
             return self._state() | {"stale": True}
 
     def config(self) -> dict:
-        return {"name": self.name, "path": str(self.css), "defaults": DEFAULTS,
-                "captionChars": CAPTION_CHARS, "samples": SAMPLES}
+        return {"screen": "theme", "name": self.name, "path": str(self.css),
+                "defaults": DEFAULTS, "captionChars": CAPTION_CHARS, "samples": SAMPLES}
 
     def frame(self) -> str:
         """The preview: the same markup and CSS as a recording, over a sample app."""
@@ -197,101 +194,40 @@ class _Editor:
 </script>"""
 
 
-class _Handler(SimpleHTTPRequestHandler):
+class _Handler(Handler):
     editor: _Editor  # set on the subclass made by serve_editor
 
-    def log_message(self, *args):
-        pass
-
-    def end_headers(self):
-        self.send_header("Cache-Control", "no-store")
-        super().end_headers()
-
-    def _allowed(self) -> bool:
-        """Only this page may use the server: other sites can reach localhost too."""
-        port = self.server.server_address[1]
-        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
-        origin = self.headers.get("Origin")
-        ok = self.headers.get("Host") in hosts and (
-            origin in {f"http://{h}" for h in hosts} if self.command == "POST" or origin else True)
-        if not ok:
-            self.send_error(HTTPStatus.FORBIDDEN)
-        return ok
-
-    def _send(self, body: str | bytes, kind: str, status: int = 200) -> None:
-        data = body.encode("utf-8") if isinstance(body, str) else body
-        self.send_response(status)
-        self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(data)
-
-    def _json(self, make) -> None:
-        try:
-            body, status = make(), 200
-        except (ValueError, TypeError, AttributeError, KeyError) as e:
-            body, status = {"error": str(e)}, 400
-        except OSError as e:
-            body, status = {"error": f"can't use {self.editor.css}: {e.strerror}"}, 500
-        self._send(json.dumps(body), "application/json", status)
-
-    def do_GET(self):
-        if not self._allowed():
-            return
-        path = unquote(urlsplit(self.path).path)
-        if path == "/" or path.startswith("/assets/"):
-            self._file(UI_DIR, path[1:] or "index.html")
-        elif path == "/config":
-            self._json(self.editor.config)
+    def get(self, path: str) -> None:
+        if path == "/config":
+            self.json(self.editor.config)
         elif path == "/frame":
-            self._send(self.editor.frame(), "text/html; charset=utf-8")
+            self.send(self.editor.frame(), "text/html; charset=utf-8")
         elif path == "/base.css":
-            self._send(BASE_CSS.read_bytes(), "text/css; charset=utf-8")
+            self.send(BASE_CSS.read_bytes(), "text/css; charset=utf-8")
         elif path == "/state":
-            self._json(self.editor.state)
+            self.json(self.editor.state)
         elif re.match(r"/v/\w+/", path):
             # served under a changing /v/<version>/ so that fonts and images reload too
             name = path.split("/", 3)[3]
-            if not self._file(self.editor.folder, name):
+            if not self.file(self.editor.folder, name):
                 self.editor.missing.add(name)
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
 
-    do_HEAD = do_GET
-
-    def _file(self, folder: Path, name: str) -> bool:
-        """Send a file from inside `folder`, or a 404 and return False."""
-        try:
-            file = (folder / name).resolve()
-            data = file.read_bytes() if file.is_relative_to(folder) else None
-        except (OSError, ValueError):
-            data = None
-        if data is None:
-            self.send_error(HTTPStatus.NOT_FOUND)
-            return False
-        self._send(data, self.guess_type(str(file)))
-        return True
-
-    def do_POST(self):
-        if not self._allowed():
-            return
-        if self.path not in ("/save", "/undo"):
+    def post(self, path: str) -> None:
+        if path not in ("/save", "/undo"):
             self.send_error(HTTPStatus.NOT_FOUND)
             return
 
         def save():
-            size = int(self.headers.get("Content-Length", 0))
-            if not 0 < size <= MAX_BODY:
-                raise ValueError("bad request size")
-            body = json.loads(self.rfile.read(size))
-            if self.path == "/undo":
+            body = self.body()
+            if path == "/undo":
                 return self.editor.undo()
             if isinstance(body.get("css"), str):
                 return self.editor.save_css(body["css"], body["version"])
             return self.editor.save(body["values"], body["version"])
 
-        self._json(save)
+        self.json(save)
 
 
 @contextmanager
@@ -300,15 +236,8 @@ def serve_editor(theme: Theme, port: int = 0) -> Iterator[str]:
     if theme.css is None:
         raise ThemeError(f"{DEFAULT!r} is the built-in theme and can't be edited; "
                          "make your own with `showrunner theme new <name>`")
-    handler = type("Handler", (_Handler,), {"editor": _Editor(theme)})
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}/"
-    finally:
-        server.shutdown()
-        server.server_close()
+    with serve(_Handler, port, editor=_Editor(theme), subject=theme.css) as url:
+        yield url
 
 
 def save_png(theme: Theme, out: Path) -> Path:
