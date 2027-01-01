@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 
 from .capture import LAUNCH_ARGS, cursor_script
 from .overlays import Caption, Card, render_overlays
-from .themes import BASE_CSS, Theme, read_accent, show
+from .themes import BASE_CSS, Theme, read_colors, show
 
 CAPTION = "This is a caption at its full length, so you can see how two lines sit together."
 
@@ -17,12 +17,12 @@ def render_preview(theme: Theme, out: Path) -> Path:
         work = Path(tmp)
         browser = pw.chromium.launch(headless=True, args=LAUNCH_ARGS)
         try:
-            accent = read_accent(browser, work, theme)
+            colors = read_colors(browser, work, theme)
             card, caption = render_overlays(
                 browser, work, [Card("Bulk export", "50 clients, one file", 0, 1)],
                 [Caption(CAPTION, 1, 2)], video_end=3, theme=theme)
             context = browser.new_context(viewport={"width": 1920, "height": 2160})
-            context.add_init_script(script=cursor_script(accent))
+            context.add_init_script(script=cursor_script(*colors))
             page = context.new_page()
             show(page, work, Theme(), BASE_CSS.with_name("preview.html").read_text()
                  + f"<img class=shot style='top:0' src='{card.path.name}'>"

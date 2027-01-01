@@ -20,9 +20,10 @@ CURSOR_JS = Path(__file__).with_name("cursor.js")
 DEFAULT_ACCENT = "#ff3d71"
 
 
-def cursor_script(accent: str = DEFAULT_ACCENT) -> str:
-    """cursor.js with the ring and click pulse in `accent`, any CSS color."""
-    return CURSOR_JS.read_text().replace("'__ACCENT__'", json.dumps(accent))
+def cursor_script(ring: str = DEFAULT_ACCENT, click: str = DEFAULT_ACCENT) -> str:
+    """cursor.js with the highlight ring and click pulse in these CSS colors."""
+    return (CURSOR_JS.read_text().replace("'__RING_COLOR__'", json.dumps(ring))
+            .replace("'__CLICK_COLOR__'", json.dumps(click)))
 
 
 class Capture:
@@ -45,16 +46,16 @@ class Capture:
     @classmethod
     def new_context(cls, browser: Browser, out_dir: Path, storage_state: Path | None,
                     base_url: str | None = None,
-                    scale: int = 1, accent: str = DEFAULT_ACCENT,
-                    ) -> tuple["Capture", BrowserContext, Page]:
-        """`scale` > 1 needs a browser launched with LAUNCH_ARGS."""
+                    scale: int = 1,
+                    colors: tuple[str, str] = (DEFAULT_ACCENT, DEFAULT_ACCENT)) -> tuple["Capture", BrowserContext, Page]:
+        """`scale` > 1 needs a browser launched with LAUNCH_ARGS. `colors`: ring, click pulse."""
         context = browser.new_context(
             viewport={"width": WIDTH, "height": HEIGHT},
             device_scale_factor=scale,
             storage_state=str(storage_state) if storage_state else None,
             base_url=base_url,
         )
-        context.add_init_script(script=cursor_script(accent))  # before the page exists: every nav gets it
+        context.add_init_script(script=cursor_script(*colors))  # before the page exists: every nav gets it
         page = context.new_page()
         return cls(context, page, Path(out_dir), scale), context, page
 

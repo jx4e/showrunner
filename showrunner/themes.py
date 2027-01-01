@@ -2,7 +2,7 @@
 
 Title cards and captions are styled by the CSS directly. The highlight ring and click
 pulse are drawn inside the recorded app with inline styles (its CSP could block a
-stylesheet), so only the --accent color reaches them: see `read_accent`.
+stylesheet), so only their colors reach them: see `read_colors`.
 """
 import html
 import os
@@ -20,18 +20,21 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 STARTER = """\
 /* Theme for showrunner videos. Put fonts and images in this folder and use relative URLs.
-   Preview it with: showrunner theme preview {name}
+   Edit it with a live preview: showrunner theme edit {name}
    Delete any line to go back to the default for it. */
 
 /* @font-face {{ font-family: "My Font"; src: url("MyFont.woff2"); }} */
 
 {variables}
 
-/* Anything else is plain CSS. The markup is:
+/* To set one component apart, add any of these to the block above:
+     --card-align (left, center, right)   --caption-radius   --ring-color   --click-color
+     --heading-, --subtitle- or --caption- followed by font, size, weight or color
+
+   Anything else is plain CSS. The markup is:
      <div class="card"><h1>Heading</h1><p>Subtitle</p></div>      (1920x1080)
      <div class="caption">One or two lines of narration</div>
 
-.card {{ align-items: flex-start; text-align: left; }}
 .card::before {{ content: url("logo.svg"); margin-bottom: 48px; }}
 .caption {{ border-radius: 0; }}
 */
@@ -112,16 +115,22 @@ def show(page: Page, work: Path, theme: Theme, body: str) -> None:
         raise ThemeError(f"theme {theme.name!r} couldn't load: {', '.join(dict.fromkeys(failed))}")
 
 
-def read_accent(browser: Browser, work: Path, theme: Theme) -> str:
-    """The theme's --accent. Also loads its fonts and images, so a broken theme fails early."""
+def read_colors(browser: Browser, work: Path, theme: Theme) -> tuple[str, str]:
+    """The theme's ring and click colors. Also loads its fonts and images, so a broken
+    theme fails early."""
     context = browser.new_context()
     try:
         page = context.new_page()
         show(page, work, theme, "<div class=card><h1>A</h1><p>A</p></div><div class=caption>A</div>")
-        accent = page.evaluate(
-            "() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")
-        if not page.evaluate("c => CSS.supports('color', c)", accent):
-            raise ThemeError(f"theme {theme.name!r}: --accent must be a color, got {accent!r}")
-        return accent
+
+        def color(name: str) -> str:
+            value = page.evaluate("n => getComputedStyle(document.documentElement)"
+                                  ".getPropertyValue(n).trim()", name)
+            if not page.evaluate("c => CSS.supports('color', c)", value):
+                raise ThemeError(f"theme {theme.name!r}: {name} (from --accent unless set) "
+                                 f"must be a color, got {value!r}")
+            return value
+
+        return color("--ring-color"), color("--click-color")
     finally:
         context.close()

@@ -8,18 +8,44 @@
   --accent: #ff3d71;                        /* highlight ring and click pulse: a plain color */
 }
 
-.card, .caption { box-sizing: border-box; font-family: var(--font); color: var(--text); text-align: center; text-wrap: balance; }
+/* One component at a time. Unless set, fonts and colors follow the ones above. */
+:root {
+  --card-align: center;
+  --heading-font: var(--font);
+  --heading-size: 96px;
+  --heading-weight: 700;
+  --heading-color: var(--text);
+  --subtitle-font: var(--font);
+  --subtitle-size: 42px;
+  --subtitle-weight: 400;
+  --subtitle-color: var(--muted);
+  --caption-font: var(--font);
+  --caption-size: 38px;
+  --caption-weight: 500;
+  --caption-color: var(--text);
+  --caption-radius: 12px;
+  --ring-color: var(--accent);
+  --click-color: var(--accent);
+}
+
+.card, .caption { box-sizing: border-box; font-family: var(--font); color: var(--text); text-wrap: balance; }
 
 .card {
   width: 1920px; height: 1080px; padding: 0 200px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  background: var(--card-background);
+  display: flex; flex-direction: column; justify-content: center;
+  text-align: var(--card-align); background: var(--card-background);
 }
-.card h1 { font-size: 96px; line-height: 1.1; letter-spacing: -.02em; margin: 0; }
-.card p { font-size: 42px; margin: 28px 0 0; color: var(--muted); }
+.card h1 {
+  font-family: var(--heading-font); font-size: var(--heading-size); font-weight: var(--heading-weight);
+  color: var(--heading-color); line-height: 1.1; letter-spacing: -.02em; margin: 0;
+}
+.card p {
+  font-family: var(--subtitle-font); font-size: var(--subtitle-size); font-weight: var(--subtitle-weight);
+  color: var(--subtitle-color); margin: 28px 0 0;
+}
 
 .caption {
-  width: max-content; max-width: 1240px; padding: 14px 28px; border-radius: 12px;
-  font-size: 38px; line-height: 1.35; font-weight: 500;
-  background: var(--caption-background);
+  width: max-content; max-width: 1240px; padding: 14px 28px; border-radius: var(--caption-radius);
+  font-family: var(--caption-font); font-size: var(--caption-size); font-weight: var(--caption-weight);
+  color: var(--caption-color); line-height: 1.35; text-align: center; background: var(--caption-background);
 }

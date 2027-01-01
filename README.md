@@ -71,6 +71,7 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
   - **Dry-run first.** A real run prints how many characters were newly generated.
   - `SHOWRUNNER_DRY_RUN=1` also forces a dry run.
 - `theme new <name>`: creates a theme for you to edit.
+- `theme edit [name] [--no-open] [--port N]`: opens the live editor, until you press Ctrl-C.
 - `theme preview [name]`: draws the theme to a PNG, without recording anything.
 - `check <video>`: prints duration, size, audio and gap info, and the path of a contact sheet PNG.
 - `credits`: shows how many ElevenLabs characters you have left.
@@ -92,11 +93,13 @@ See [`showrunner/skill/example_demo.py`](showrunner/skill/example_demo.py), and 
 A theme is a CSS file that restyles title cards, captions, and the color of the highlight ring and click pulse.
 
 1. `showrunner theme new acme` creates `~/.showrunner/themes/acme/theme.css`, filled in with the default colors and font.
-2. Edit it, or ask Claude to match it to your site. Most themes only change the variables at the top; any other CSS for `.card` and `.caption` works too. Put fonts and images in the same folder and use relative URLs.
-3. `showrunner theme preview acme` prints the path of a PNG showing the result.
+2. `showrunner theme edit acme` opens a live preview in your browser. Click a part of it (title card, heading, subtitle, caption, highlight or click) to change just that part. Changes save as you make them. **Advanced** shows the CSS itself. Or ask Claude to match the theme to your site.
+
+   Most themes only change the variables at the top of the file; any other CSS for `.card` and `.caption` works too. Put fonts and images in the same folder and use relative URLs.
+3. `showrunner theme preview acme` saves the same preview as a PNG and prints its path.
 4. Use it with `"theme": "acme"` in a video's `DEMO`, or for every video with `SHOWRUNNER_THEME=acme` in `~/.showrunner/.env`. `"theme": "default"` is the built-in look.
 
-The ring and pulse only take their color (`--accent`) from the theme. Captions are split by character count, so check the preview if you make their text larger.
+The ring and pulse only take their colors from the theme (`--accent`, or `--ring-color` and `--click-color`). Captions are split by character count, so check the preview if you make their text larger.
 
 ## Developing
 
