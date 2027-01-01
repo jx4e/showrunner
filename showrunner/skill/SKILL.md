@@ -23,7 +23,7 @@ skips the voice, but it still drives the real local app and everything it's conn
 
 | Fact | Consequence |
 |---|---|
-| Invoke from any repo: `showrunner <record\|render\|theme\|login\|snapshot\|check\|credits> ...` | If `showrunner` isn't found, ask the user to install it (`uv tool install` from the showrunner repo, then `showrunner setup`); never copy showrunner into the app repo |
+| Invoke from any repo: `showrunner <record\|render\|app\|theme\|login\|snapshot\|check\|credits> ...` | If `showrunner` isn't found, ask the user to install it (`uv tool install` from the showrunner repo, then `showrunner setup`); never copy showrunner into the app repo |
 | Demo files: `~/.showrunner/demos/<name>.py`; `record <name>` finds them by bare name | Demo scripts never go inside the app repo |
 | Outputs: `~/.showrunner/media/demos/<name>/<name>.mp4`; dry runs `<name>.dry.mp4` | Previous outputs for that name are deleted at the start of each record |
 | On failure: **no mp4**; `error.txt` (traceback) + `error.png` (screenshot at the failure, when the browser got that far) in the output dir | Read both before changing anything |
@@ -194,7 +194,8 @@ Rules the runner enforces or the video depends on:
    `narration gaps >2.5s: none`. Read the contact sheet again: real line lengths
    differ from estimates, so pacing shifts.
 9. **Report**: mp4 path, duration, size in MB (from `check`), characters
-   generated, and that you have **not listened to the audio**.
+   generated, and that you have **not listened to the audio**. Mention `showrunner app`, which
+   lets them browse and play all their videos. It runs until stopped, so leave starting it to them.
    If you stopped after the dry run, report its path, duration, size, what the contact
    sheet showed, "no audio yet (dry run)", and the estimated cost of a real run:
    `sum(len(t) for _, t in NARRATION)` characters, with the voice preset (`pr` ~0.5
@@ -223,7 +224,7 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | Expired session not detected, video shows a login screen | First `goto` was a public page, or no `signed_in_selector`. Make the first navigation an auth-only page and set the selector |
 | `is not localhost/127.0.0.1` / `navigation to ... blocked` | `base_url` isn't localhost, or the demo navigated the main frame to a non-local host. Use the local dev server; only `DEMO['allow_remote'] = True` lifts this |
 | `is not reachable ...; is the dev server running?` | Dev server not running / wrong port |
-| No mp4 after a run | It failed. Errors before launch (URL guard, server down, bad demo file) print to stderr only; later failures also leave `error.txt` and `error.png` in `~/.showrunner/media/demos/<name>/`: read both |
+| No mp4 after a run | It failed. Read `error.txt` in `~/.showrunner/media/demos/<name>/`, and `error.png` if the browser got that far (not when the server is down, the URL is refused or the demo file is bad) |
 | Cursor vanishes over a dialog or popover | Native `<dialog>.showModal()` and popovers render above the cursor, so the cursor is hidden there |
 | A new tab or popup (`target=_blank`, OAuth) is missing from the video | New tabs and popups are not recorded; keep the demo in one tab |
 | Teardown actions missing from the video | Expected: `teardown()` runs off camera, the video ends when the last line finishes |
