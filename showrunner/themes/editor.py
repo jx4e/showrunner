@@ -324,7 +324,7 @@ def save_png(theme: Theme, out: Path) -> Path:
             page = stopped_page(browser.new_context(), height=2160)
             page.goto(url + "frame")
             page.evaluate("document.fonts.ready.then(() => {})")
-            settle(page, ".card, .card *, .caption, .caption *")
+            settle(page, ":root, body, .card, .card *, .caption, .caption *")
             page.evaluate("""() => {
                 Element.prototype.remove = () => {};  // hold a click pulse for the screenshot
                 window.__showrunner.pulse();

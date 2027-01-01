@@ -102,7 +102,8 @@ def mux(video: Path, cues: list[Cue], out: Path, trim_start: float = 0.0, fps: i
     overlays = [o for o in overlays if o.end > max(o.start, trim_start)]
     for o in overlays:
         if o.animated:
-            cmd += ["-i", str(o.path)]
+            # every clip is open at once, and each decoding thread keeps full-screen frames
+            cmd += ["-threads", "1", "-i", str(o.path)]
             continue
         length = o.end - max(o.start, trim_start)
         cmd += ["-loop", "1", "-framerate", str(fps), "-t", f"{length:.3f}", "-i", str(o.path)]

@@ -1,5 +1,6 @@
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -8,6 +9,7 @@ from playwright.sync_api import sync_playwright
 from showrunner.recording.capture import LAUNCH_ARGS
 from showrunner.themes.theme import Theme
 from showrunner.video.animation import stopped_page
+from showrunner.video import render
 from showrunner.video.overlays import draw_overlay
 from showrunner.video.render import Overlay, mux
 
@@ -111,6 +113,14 @@ def test_moves_out_of_its_box_and_ends_where_a_still_would_be(draw, tmp_path):
     assert shots[-1].getbbox() == (x, y, x + 200, y + 100) and moving.bottom == 0
 
 
+def test_an_opaque_start_does_not_lose_later_transparency(draw, tmp_path):
+    overlay = draw("""<style>@keyframes leave { to { opacity: 0 } }</style><div style="position:
+        fixed; inset: 0; background: #0f0; animation: leave 1s linear both"></div>""", 1.1)
+    shots = frames(overlay.path, tmp_path / "f")
+    alpha = [shots[i].getpixel((960, 540))[3] for i in (0, 15, 30)]
+    assert alpha == [255, pytest.approx(128, abs=2), 0]
+
+
 def test_still_page_is_one_image(draw):
     overlay = draw("<p style='transition: all 1s'>Hi</p>", 5)
     assert not overlay.animated
@@ -168,3 +178,21 @@ def test_mux_plays_it_on_time_over_the_video(draw, tmp_path):
 
     shots = video("cut_late", -1.5, 3.0)  # opens after the movement, and the clip, have ended
     assert box(shots[0]) == box(shots[58]) == pytest.approx(1000, abs=10)
+
+
+def test_mux_reads_each_animation_with_one_thread(tmp_path, monkeypatch):
+    """With ffmpeg's default of many, 60 animated captions took 7 GB of memory."""
+    commands = []
+
+    def run(cmd, **kwargs):
+        commands.append(cmd)
+        Path(cmd[-1]).touch()
+
+    monkeypatch.setattr(render.subprocess, "run", run)
+    clips = [tmp_path / "a.mkv", tmp_path / "b.mkv"]
+    mux(tmp_path / "raw.mp4", [], tmp_path / "out.mp4",
+        overlays=[Overlay(clip, 0, 1, animated=True) for clip in clips])
+    [cmd] = commands
+    for clip in clips:
+        at = cmd.index(str(clip))
+        assert cmd[at - 3:at] == ["-threads", "1", "-i"]

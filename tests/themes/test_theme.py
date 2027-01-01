@@ -111,6 +111,28 @@ def test_png_shows_animations_finished(tmp_path):
     assert pictures[0] == pictures[1]
 
 
+def test_png_finishes_animated_variables(tmp_path):
+    theme = write_theme("""@property --tint { syntax: "<color>"; inherits: true; initial-value: red }
+        @property --tint2 { syntax: "<color>"; inherits: true; initial-value: red }
+        @keyframes a { from { --tint: #f00 } to { --tint: #0f0 } }
+        @keyframes b { from { --tint2: #f00 } to { --tint2: #00f } }
+        :root { animation: a 60s both } body { animation: b 60s both }
+        .card { background: linear-gradient(90deg, var(--tint) 50%, var(--tint2) 50%) }""")
+    img = Image.open(save_png(theme, tmp_path / "t.png")).convert("RGB")
+    card = [img.getpixel((x, 1060)) for x in (100, 1800)]
+    assert card == [(0, 255, 0), (0, 0, 255)]
+
+
+@pytest.mark.parametrize("keyframes", [
+    "to { background-image: url(gone.png) }",
+    "from, 90% { background: none } to { background: url(gone.png) }",  # only the last frame
+])
+def test_image_missing_from_an_animation_is_reported(browser, tmp_path, keyframes):
+    theme = write_theme(f"@keyframes k {{ {keyframes} }} .card {{ animation: k .3s both }}")
+    with pytest.raises(ThemeError, match="gone.png"):
+        render_overlays(browser, tmp_path, [Card("Hi", "", 0, 1)], [], 3, theme)
+
+
 @pytest.mark.parametrize("css,message", [
     ('.card::before { content: url("gone.png"); }', "gone.png"),
     ('@font-face { font-family: Gone; src: url("gone.woff2"); } :root { --font: Gone; }', "gone.woff2"),

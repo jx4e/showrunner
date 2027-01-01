@@ -93,8 +93,10 @@ def film(page: Page, seconds: float, out: Path) -> Path:
     scale = WIDTH / int.from_bytes(shoot(1.0)[16:20], "big")
     shoot(scale)
 
+    # Chromium leaves transparency out of a fully opaque frame's PNG. Unless told otherwise,
+    # ffmpeg would take a first frame like that to mean the whole video has none.
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(FPS),
-           "-c:v", "png", "-i", "-", "-c:v", "png", str(out)]
+           "-c:v", "png", "-i", "-", "-c:v", "png", "-pix_fmt", "rgba", str(out)]
     with subprocess.Popen(cmd, stdin=subprocess.PIPE) as ffmpeg:
         assert ffmpeg.stdin is not None
         shown, png, repeats = None, b"", 0

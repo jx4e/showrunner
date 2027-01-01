@@ -12,7 +12,7 @@ from pathlib import Path
 
 from playwright.sync_api import Browser, Page
 
-from ..themes.theme import Theme, show
+from ..themes.theme import Theme, check_loads, show
 from .animation import HEIGHT, WIDTH, film, is_animated, settle, stopped_page
 from .render import Overlay
 
@@ -99,7 +99,8 @@ def draw_overlay(page: Page, work: Path, name: str, theme: Theme, body: str, sta
                 page.evaluate("""([x, y]) => Object.assign(document.body.style,
                     {position: 'relative', left: `${x}px`, top: `${y}px`})""", [x, y])
             bottom = 0
-        path = film(page, end - start, work / f"{name}.mkv")
+        with check_loads(page, theme):  # an image may only be asked for part way through
+            path = film(page, end - start, work / f"{name}.mkv")
     else:
         path = work / f"{name}.png"
         (page if whole_page else part).screenshot(path=str(path), omit_background=True, scale="css")

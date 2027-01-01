@@ -110,7 +110,7 @@ Title cards and captions can move. Add CSS animations to the theme and they play
 .card p { animation: rise .6s .2s ease-out both; }
 ```
 
-Each second of movement adds about 2.5 seconds to making the video, and up to about 20 MB of temporary files. Once an animation ends its last frame costs nothing, but an `infinite` one is drawn for as long as the card or caption is shown. Only CSS animations and the Web Animations API work; animated GIFs, videos and scripts on timers don't. Cards also fade in and out over 0.3 seconds as usual. `theme edit --png` shows animations finished.
+Each second of movement adds about 2.5 seconds to making the video, and up to about 20 MB of temporary files. Once an animation ends its last frame costs nothing, but an `infinite` one is drawn for as long as the card or caption is shown. Every animated card or caption also adds about 45 MB to the memory used while the video is put together, so 60 animated captions need about 4 GB. Only CSS animations and the Web Animations API work; animated GIFs, videos and scripts on timers don't. Cards also fade in and out over 0.3 seconds as usual. `theme edit --png` shows animations finished.
 
 The ring and pulse only take their colors from the theme (`--accent`, or `--ring-color` and `--click-color`). Captions are split by character count, so check the preview if you make their text larger.
 
