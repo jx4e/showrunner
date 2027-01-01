@@ -7,6 +7,8 @@ stylesheet), so only their colors reach them: see `read_colors`.
 import html
 import os
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,6 +39,10 @@ STARTER = """\
 
 .card::before {{ content: url("logo.svg"); margin-bottom: 48px; }}
 .caption {{ border-radius: 0; }}
+
+   Animations play when the card or caption appears:
+@keyframes rise {{ from {{ opacity: 0; transform: translateY(40px); }} }}
+.card h1 {{ animation: rise .6s ease-out both; }}
 */
 """
 
@@ -81,16 +87,9 @@ def create_theme(name: str) -> Path:
     return css
 
 
-def show(page: Page, work: Path, theme: Theme, body: str) -> None:
-    """Load `body` styled by `theme`; raise ThemeError if a font or image doesn't load.
-
-    It is a real file, not set_content, so that the theme's file:// assets may load.
-    """
-    sheets = "".join(f'<link rel="stylesheet" href="{html.escape(css.as_uri())}">'
-                     for css in (BASE_CSS, theme.css) if css)
-    path = work / "overlay.html"
-    path.write_text(f'<!doctype html><meta charset="utf-8">{sheets}'
-                    f'<body style="margin:0;background:none">{body}', encoding="utf-8")
+@contextmanager
+def check_loads(page: Page, theme: Theme) -> Iterator[None]:
+    """Raise ThemeError after the block if a font or image asked for during it didn't load."""
     failed: list[str] = []
 
     def on_failed(request):
@@ -103,7 +102,7 @@ def show(page: Page, work: Path, theme: Theme, body: str) -> None:
     page.on("requestfailed", on_failed)
     page.on("response", on_response)
     try:
-        page.goto(path.as_uri())
+        yield
         failed += page.evaluate("""async () => {
             await document.fonts.ready;
             return [...document.fonts].filter(f => f.status === 'error').map(f => `font ${f.family}`);
@@ -113,6 +112,20 @@ def show(page: Page, work: Path, theme: Theme, body: str) -> None:
         page.remove_listener("response", on_response)
     if failed:
         raise ThemeError(f"theme {theme.name!r} couldn't load: {', '.join(dict.fromkeys(failed))}")
+
+
+def show(page: Page, work: Path, theme: Theme, body: str) -> None:
+    """Load `body` styled by `theme`; raise ThemeError if a font or image doesn't load.
+
+    It is a real file, not set_content, so that the theme's file:// assets may load.
+    """
+    sheets = "".join(f'<link rel="stylesheet" href="{html.escape(css.as_uri())}">'
+                     for css in (BASE_CSS, theme.css) if css)
+    path = work / "overlay.html"
+    path.write_text(f'<!doctype html><meta charset="utf-8">{sheets}'
+                    f'<body style="margin:0;background:none">{body}', encoding="utf-8")
+    with check_loads(page, theme):
+        page.goto(path.as_uri())
 
 
 def read_colors(browser: Browser, work: Path, theme: Theme) -> tuple[str, str]:

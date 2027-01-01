@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+FPS = 30
 CRF = "23"
 PRESET = "medium"
 
@@ -33,13 +34,18 @@ class Zoom:
 
 @dataclass(frozen=True)
 class Overlay:
-    """A PNG shown from `start` to `end` (capture clock), centred, `bottom` px from the bottom."""
+    """A PNG shown from `start` to `end` (capture clock), centred, `bottom` px from the bottom.
+
+    If `animated`, `path` is a video with transparency instead. It plays from `start`, and its
+    last frame is held until `end`.
+    """
     path: Path
     start: float
     end: float
     bottom: int = 0
     fade_in: float = 0.0
     fade_out: float = 0.0
+    animated: bool = False
 
 
 def _zoom_filter(zooms: Sequence[Zoom], trim_start: float, fps: int) -> str:
@@ -60,12 +66,16 @@ def _zoom_filter(zooms: Sequence[Zoom], trim_start: float, fps: int) -> str:
 
 def _video_graph(zooms: Sequence[Zoom], overlays: Sequence[Overlay], first_input: int,
                  trim_start: float, fps: int) -> list[str]:
-    """Filter chains from [0:v] to [vout]; overlay PNGs are inputs from `first_input` on."""
+    """Filter chains from [0:v] to [vout]; overlays are inputs from `first_input` on."""
     frame = _zoom_filter(zooms, trim_start, fps) if zooms else "scale=1920:1080"
     parts = [f"[0:v]fps={fps},{frame}[v0]"]
     for i, o in enumerate(overlays):
         start, length = max(0.0, o.start - trim_start), o.end - max(o.start, trim_start)
         chain = "format=rgba"
+        if o.animated:
+            skip = max(0.0, trim_start - o.start)  # the part that plays before the video opens
+            chain = (f"fps={fps},tpad=stop=-1:stop_mode=clone,trim=start={skip:.3f}"
+                     f":duration={length:.3f},setpts=PTS-STARTPTS,{chain}")
         if o.fade_in and start > 0.05:  # opening the video: no flash of the app first
             chain += f",fade=t=in:st=0:d={o.fade_in}:alpha=1"
         if o.fade_out:
@@ -77,7 +87,7 @@ def _video_graph(zooms: Sequence[Zoom], overlays: Sequence[Overlay], first_input
     return parts
 
 
-def mux(video: Path, cues: list[Cue], out: Path, trim_start: float = 0.0, fps: int = 30,
+def mux(video: Path, cues: list[Cue], out: Path, trim_start: float = 0.0, fps: int = FPS,
         zooms: Sequence[Zoom] = (), overlays: Sequence[Overlay] = ()) -> Path:
     """Trim `video` to begin at `trim_start`, lay each cue at `cue.start - trim_start`.
 
@@ -91,6 +101,10 @@ def mux(video: Path, cues: list[Cue], out: Path, trim_start: float = 0.0, fps: i
         cmd += ["-i", str(cue.path)]
     overlays = [o for o in overlays if o.end > max(o.start, trim_start)]
     for o in overlays:
+        if o.animated:
+            # every clip is open at once, and each decoding thread keeps full-screen frames
+            cmd += ["-threads", "1", "-i", str(o.path)]
+            continue
         length = o.end - max(o.start, trim_start)
         cmd += ["-loop", "1", "-framerate", str(fps), "-t", f"{length:.3f}", "-i", str(o.path)]
 

@@ -102,6 +102,16 @@ A theme is a CSS file that restyles title cards, captions, and the color of the 
    Most themes only change the variables at the top of the file; any other CSS for `.card` and `.caption` works too. Put fonts and images in the same folder and use relative URLs.
 3. Use it with `"theme": "acme"` in a video's `DEMO`, or for every video with `SHOWRUNNER_THEME=acme` in `~/.showrunner/.env`. `"theme": "default"` is the built-in look. To change the theme of a video you've already recorded, run `showrunner render <name> --theme acme`.
 
+Title cards and captions can move. Add CSS animations to the theme and they play from the moment the card or caption appears, drawn frame by frame so they are smooth and come out the same every time:
+
+```css
+@keyframes rise { from { opacity: 0; transform: translateY(40px); } }
+.card h1 { animation: rise .6s ease-out both; }
+.card p { animation: rise .6s .2s ease-out both; }
+```
+
+Each second of movement adds about 2.5 seconds to making the video, and up to about 20 MB of temporary files. Once an animation ends its last frame costs nothing, but an `infinite` one is drawn for as long as the card or caption is shown. Every animated card or caption also adds about 45 MB to the memory used while the video is put together, so 60 animated captions need about 4 GB. Only CSS animations and the Web Animations API work; animated GIFs, videos and scripts on timers don't. Cards also fade in and out over 0.3 seconds as usual. `theme edit --png` shows animations finished.
+
 The ring and pulse only take their colors from the theme (`--accent`, or `--ring-color` and `--click-color`). Captions are split by character count, so check the preview if you make their text larger.
 
 ## Developing
@@ -110,7 +120,7 @@ The ring and pulse only take their colors from the theme (`--accent`, or `--ring
 |---|---|
 | `cli.py`, `paths.py` | the commands, and where files are kept |
 | `recording/` | runs a demo in the browser, captures it and generates the narration |
-| `video/` | builds the mp4: zooms, title cards, captions, audio; also the `check` script |
+| `video/` | builds the mp4: zooms, title cards, captions, animations, audio; also the `check` script |
 | `themes/` | theme loading and the live editor |
 | `ui/` | the built editor page; don't edit it, see below |
 | `example/` | the sample site used by `selftest` and the tests |

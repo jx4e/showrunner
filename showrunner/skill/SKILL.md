@@ -104,7 +104,11 @@ unless the user asks for one: their default, if any, applies by itself. To make 
    If the user wants to adjust it themselves, give them `showrunner theme edit <name>` (no `--png`) to run: a
    live page where they click a part to change it, saved to `theme.css`. It runs until stopped, so start it in the background if
    you run it, and re-read `theme.css` before editing it again.
-3. Set `DEMO["theme"] = "<name>"` so later recordings use it. For a video that's already recorded, don't
+3. Only if the user wants movement: give `.card`, `.card h1`, `.card p` or `.caption` a CSS animation with `@keyframes`.
+   It plays from when the card or caption appears. Use `both` as the fill mode, finish within a second,
+   and avoid `infinite` (every frame has to be drawn). GIFs, videos and timers don't work. The
+   `--png` picture shows the finished state, so check the movement in a dry run.
+4. Set `DEMO["theme"] = "<name>"` so later recordings use it. For a video that's already recorded, don't
    record again: `showrunner render <name> --theme <theme>` (add `--dry-run` for the dry run's video)
    rebuilds the mp4 in place with new title cards and captions, free and without the app running.
    If it warns that the ring or click color is part of the footage, only a new `record` changes that.

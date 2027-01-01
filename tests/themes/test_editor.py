@@ -167,7 +167,8 @@ def test_weight_and_alignment(page, css):
 
 def test_font_by_name(page, css):
     page.get_by_label("Font", exact=True).fill("No Such Font")
-    expect(page.get_by_text("isn't installed here")).to_be_visible()
+    # in the panel: screen readers get a second, hidden copy a moment later
+    expect(page.locator(".panel").get_by_text("isn't installed here")).to_be_visible()
     page.wait_for_timeout(600)
     assert saved(page, css)["--font"] == '"No Such Font", sans-serif'
 
