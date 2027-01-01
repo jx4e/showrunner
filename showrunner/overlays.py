@@ -11,11 +11,12 @@ from pathlib import Path
 from playwright.sync_api import Browser
 
 from .render import Overlay
+from .themes import Theme, show
 
 FADE = 0.3
 CAPTION_CHARS = 84  # per caption: about two lines on screen
 CAPTION_BOTTOM = 56
-FONT = "font-family:system-ui,sans-serif"
+CAPTION_MARGIN = 40  # transparent space kept around a caption so a theme's shadow isn't cut off
 
 
 @dataclass(frozen=True)
@@ -61,25 +62,17 @@ def caption_cues(narration: list[tuple[str, str]],
 
 
 def _card_html(card: Card) -> str:
-    subtitle = (f"<p style='font-size:42px;margin:28px 0 0;color:#b6bdcc'>"
-                f"{html.escape(card.subtitle)}</p>" if card.subtitle else "")
-    return (f"<body style='margin:0'><div id=o style='{FONT};width:1920px;height:1080px;"
-            "box-sizing:border-box;padding:0 200px;display:flex;flex-direction:column;"
-            "align-items:center;justify-content:center;text-align:center;text-wrap:balance;"
-            "color:#fff;background:linear-gradient(135deg,#151a26,#252d42)'>"
-            "<h1 style='font-size:96px;line-height:1.1;letter-spacing:-.02em;margin:0'>"
-            f"{html.escape(card.heading)}</h1>{subtitle}</div>")
+    subtitle = f"<p>{html.escape(card.subtitle)}</p>" if card.subtitle else ""
+    return f"<div id=o class=card><h1>{html.escape(card.heading)}</h1>{subtitle}</div>"
 
 
 def _caption_html(caption: Caption) -> str:
-    return (f"<body style='margin:0'><div id=o style='{FONT};width:max-content;max-width:1240px;"
-            "box-sizing:border-box;padding:14px 28px;border-radius:12px;font-size:38px;"
-            "line-height:1.35;font-weight:500;text-align:center;text-wrap:balance;color:#fff;"
-            f"background:rgba(12,15,22,.82)'>{html.escape(caption.text)}</div>")
+    return (f"<div id=o style='width:max-content;padding:{CAPTION_MARGIN}px'>"
+            f"<div class=caption>{html.escape(caption.text)}</div></div>")
 
 
 def render_overlays(browser: Browser, work: Path, cards: list[Card], captions: list[Caption],
-                    video_end: float) -> list[Overlay]:
+                    video_end: float, theme: Theme = Theme()) -> list[Overlay]:
     """Draw everything, cards first so captions sit on top of them."""
     if not cards and not captions:
         return []
@@ -89,7 +82,7 @@ def render_overlays(browser: Browser, work: Path, cards: list[Card], captions: l
 
         def draw(name: str, markup: str) -> Path:
             path = work / f"{name}.png"
-            page.set_content(markup)
+            show(page, work, theme, markup)
             page.locator("#o").screenshot(path=str(path), omit_background=True, scale="css")
             return path
 
@@ -103,7 +96,7 @@ def render_overlays(browser: Browser, work: Path, cards: list[Card], captions: l
                 fade_in=FADE, fade_out=0.0 if closes else FADE))
         for i, caption in enumerate(captions):
             overlays.append(Overlay(draw(f"caption{i}", _caption_html(caption)), caption.start,
-                                    min(caption.end, video_end), bottom=CAPTION_BOTTOM))
+                                    min(caption.end, video_end), bottom=CAPTION_BOTTOM - CAPTION_MARGIN))
         return overlays
     finally:
         context.close()

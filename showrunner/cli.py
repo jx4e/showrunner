@@ -1,4 +1,4 @@
-"""showrunner command line: setup, selftest, record, login, snapshot, check, credits."""
+"""showrunner command line: setup, selftest, record, theme, login, snapshot, check, credits."""
 import argparse
 import os
 import shutil
@@ -9,11 +9,11 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import paths, runner, voiceover
+from . import paths, runner, themes, voiceover
 from .demo import AuthExpired, DevServerDown, NarrationError, RemoteURLRefused
 
 KNOWN_ERRORS = (NarrationError, AuthExpired, RemoteURLRefused, DevServerDown,
-                voiceover.MissingSettings)
+                voiceover.MissingSettings, themes.ThemeError)
 
 
 def _resolve_demo(name_or_path: str) -> Path:
@@ -108,6 +108,20 @@ def cmd_snapshot(args) -> int:
     return 0
 
 
+def cmd_theme_new(args) -> int:
+    print(themes.create_theme(args.name))
+    print(f"edit it, then run `showrunner theme preview {args.name}`")
+    return 0
+
+
+def cmd_theme_preview(args) -> int:
+    from .theme_preview import render_preview
+
+    theme = themes.find_theme(args.name)
+    print(render_preview(theme, paths.MEDIA_DIR / "themes" / f"{theme.name}.png"))
+    return 0
+
+
 def cmd_check(args) -> int:
     return subprocess.run(["bash", str(paths.CHECK_SCRIPT), args.video]).returncode
 
@@ -122,6 +136,8 @@ ENV_TEMPLATE = """\
 ELEVENLABS_API_KEY=
 # The ElevenLabs voice to narrate with: a voice ID from your ElevenLabs voice library.
 SHOWRUNNER_VOICE_ID=
+# Optional: theme for every demo that doesn't set its own (see `showrunner theme`).
+# SHOWRUNNER_THEME=
 """
 
 
@@ -147,8 +163,8 @@ def cmd_setup(args) -> int:
     from dotenv import dotenv_values
 
     problems = []
-    for d in (paths.DATA_DIR, paths.AUTH_DIR, paths.DEMOS_DIR, paths.ENV_CHECKS_DIR,
-              paths.MEDIA_DIR):
+    for d in (paths.DATA_DIR, paths.AUTH_DIR, paths.DEMOS_DIR, paths.THEMES_DIR,
+              paths.ENV_CHECKS_DIR, paths.MEDIA_DIR):
         d.mkdir(parents=True, exist_ok=True)
     os.chmod(paths.DATA_DIR, 0o700)
     print(f"data dir: {paths.DATA_DIR}")
@@ -243,6 +259,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dry-run", action="store_true",
                    help="no ElevenLabs calls; silent estimated timing")
     p.set_defaults(fn=cmd_record)
+
+    p = sub.add_parser("theme", help="create or preview a video theme")
+    theme_sub = p.add_subparsers(dest="theme_cmd", required=True)
+    p = theme_sub.add_parser("new", help="create ~/.showrunner/themes/<name>/theme.css")
+    p.add_argument("name")
+    p.set_defaults(fn=cmd_theme_new)
+    p = theme_sub.add_parser("preview", help="draw a theme's card, caption and ring to a PNG")
+    p.add_argument("name", nargs="?", help="default: the theme videos use when they don't set one")
+    p.set_defaults(fn=cmd_theme_preview)
 
     p = sub.add_parser("login", help="sign in once in a headed browser and save the session")
     p.add_argument("profile")

@@ -33,6 +33,7 @@ from .demo import AuthExpired, Demo, DevServerDown, NarrationError, RemoteURLRef
 from .overlays import caption_cues, render_overlays
 from .paths import AUTH_DIR
 from .render import mux
+from .themes import find_theme, read_accent
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 ROUTE_LOCAL_HOSTS = LOCAL_HOSTS | {"::1"}
@@ -64,6 +65,8 @@ def load_demo(path: Path) -> ModuleType:
 
     if not isinstance(demo.get("captions", True), bool):
         raise ValueError(f"{path.name}: DEMO['captions'] must be True or False")
+    if not isinstance(demo.get("theme", ""), str):
+        raise ValueError(f"{path.name}: DEMO['theme'] must be a theme name")
 
     seen: set[str] = set()
     for entry in module.NARRATION:
@@ -200,6 +203,8 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool) -> Path
     auth: str | None = cfg.get("auth")
     allow_remote = bool(cfg.get("allow_remote", False))
 
+    theme = find_theme(cfg.get("theme"))
+
     storage_state = None
     if auth:
         storage_state = AUTH_DIR / f"{auth}.json"
@@ -216,8 +221,10 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool) -> Path
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True, args=LAUNCH_ARGS)
             try:
+                accent = read_accent(browser, work, theme)
                 capture, context, page = Capture.new_context(
-                    browser, work, storage_state, base_url=base_url, scale=ZOOM_SCALE)
+                    browser, work, storage_state, base_url=base_url, scale=ZOOM_SCALE,
+                    accent=accent)
                 if auth:
                     _install_auth_check(page, auth, base_url, cfg.get("signed_in_selector"))
                 refused = [] if allow_remote else _install_remote_guard(context, page)
@@ -240,7 +247,7 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool) -> Path
                 raw = capture.finish(end=end)
                 captions = (caption_cues(module.NARRATION, demo.spoken)
                             if cfg.get("captions", True) else [])
-                overlays = render_overlays(browser, work, demo.cards, captions, end)
+                overlays = render_overlays(browser, work, demo.cards, captions, end, theme)
             except BaseException:
                 _call_quietly(browser.close, "closing the browser")
                 raise

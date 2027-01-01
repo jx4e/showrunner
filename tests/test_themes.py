@@ -1,0 +1,125 @@
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from PIL import Image
+from playwright.sync_api import sync_playwright
+
+from showrunner import cli, paths, runner
+from showrunner.capture import DEFAULT_ACCENT, cursor_script
+from showrunner.overlays import Caption, Card, render_overlays
+from showrunner.themes import Theme, ThemeError, create_theme, find_theme, read_accent
+
+
+@pytest.fixture(autouse=True)
+def themes_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "THEMES_DIR", tmp_path / "my themes")  # a space: URLs must cope
+    monkeypatch.setattr(paths, "MEDIA_DIR", tmp_path / "media")
+    return paths.THEMES_DIR
+
+
+@pytest.fixture
+def browser():
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        yield b
+        b.close()
+
+
+def write_theme(css, name="acme"):
+    path = create_theme(name)
+    path.write_text(css)
+    return find_theme(name)
+
+
+def test_find_theme_order(monkeypatch):
+    assert find_theme() == Theme()
+    create_theme("acme")
+    create_theme("other")
+    monkeypatch.setenv("SHOWRUNNER_THEME", "acme")
+    assert find_theme().name == "acme"
+    assert find_theme("other").name == "other"
+    assert find_theme("default") == Theme()
+
+
+def test_bad_names_and_overwrites_refused():
+    for name in ("../evil", "a/b", ""):
+        with pytest.raises(ThemeError, match="bad theme name"):
+            create_theme(name)
+    with pytest.raises(ThemeError, match="built-in"):
+        create_theme("default")
+    create_theme("acme")
+    with pytest.raises(ThemeError, match="already exists"):
+        create_theme("acme")
+    with pytest.raises(ThemeError, match="showrunner theme new nope"):
+        find_theme("nope")
+
+
+def test_new_theme_looks_like_the_default(browser, tmp_path):
+    def draw(theme, folder):
+        work = tmp_path / folder
+        work.mkdir()
+        return [Image.open(o.path).tobytes() for o in render_overlays(
+            browser, work, [Card("Hi", "there", 0, 1)], [Caption("Hello", 1, 2)], 3, theme)]
+
+    create_theme("acme")
+    assert draw(Theme(), "a") == draw(find_theme("acme"), "b")
+
+
+def test_default_accent_matches_css(browser, tmp_path):
+    assert read_accent(browser, tmp_path, Theme()) == DEFAULT_ACCENT
+    assert "__ACCENT__" not in cursor_script()
+
+
+def test_theme_styles_card_with_local_image(browser, tmp_path):
+    theme = write_theme(':root { --card-background: #00ff00; }\n'
+                        '.card::before { content: url("logo.png"); position: absolute; top: 0; left: 0; }')
+    Image.new("RGB", (50, 50), (0, 0, 255)).save(theme.css.parent / "logo.png")
+    [card] = render_overlays(browser, tmp_path, [Card("Hi", "", 0, 1)], [], 3, theme)
+    img = Image.open(card.path).convert("RGB")
+    assert img.getpixel((10, 10)) == (0, 0, 255)
+    assert img.getpixel((1900, 1000)) == (0, 255, 0)
+
+
+@pytest.mark.parametrize("css,message", [
+    ('.card::before { content: url("gone.png"); }', "gone.png"),
+    ('@font-face { font-family: Gone; src: url("gone.woff2"); } :root { --font: Gone; }', "gone.woff2"),
+    (":root { --accent: linear-gradient(red, blue); }", "must be a color"),
+])
+def test_broken_theme_is_reported(browser, tmp_path, css, message):
+    with pytest.raises(ThemeError, match=message):
+        read_accent(browser, tmp_path, write_theme(css))
+
+
+def test_record_uses_theme(tmp_path, site_url):
+    write_theme(":root { --card-background: #00ff00; --accent: #0000ff; }")
+    demo = tmp_path / "themed.py"
+    demo.write_text(f"""
+NARRATION = [("a", "Hello there.")]
+DEMO = {{"base_url": {site_url!r}, "theme": "acme"}}
+def setup(demo): demo.page.goto("/index.html")
+def run(demo):
+    demo.title("Hi", seconds=1)
+    with demo.voiceover("a"):
+        demo.page.evaluate("window.__showrunner.ring({{x: 0, y: 0, width: 9, height: 9}}, 900)")
+        ring = demo.page.locator(".__showrunner_ring")
+        assert ring.evaluate("e => getComputedStyle(e).borderTopColor") == "rgb(0, 0, 255)"
+""")
+    out = runner.record(demo, tmp_path / "out", dry_run=True)
+    png = tmp_path / "f.png"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "0.4", "-i", str(out),
+                    "-frames:v", "1", str(png)], check=True)
+    r, g, b = Image.open(png).convert("RGB").getpixel((100, 100))
+    assert g > 200 and r < 60 and b < 60
+
+
+def test_cli_new_and_preview(capsys):
+    assert cli.main(["theme", "new", "acme"]) == 0
+    assert str(paths.THEMES_DIR / "acme" / "theme.css") in capsys.readouterr().out
+    assert cli.main(["theme", "preview", "acme"]) == 0
+    png = Path(capsys.readouterr().out.strip())
+    assert Image.open(png).size == (1920, 2160)
+    shutil.rmtree(paths.THEMES_DIR / "acme")
+    assert cli.main(["theme", "preview", "acme"]) == 2
+    assert "Traceback" not in capsys.readouterr().err
