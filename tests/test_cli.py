@@ -65,6 +65,8 @@ def test_chars_generated_counts_only_uncached(dirs, monkeypatch, capsys, tmp_pat
     from showrunner import voiceover
     shutil.copy(FIXTURES / "ok_demo.py", dirs / "fixture.py")
     monkeypatch.setattr(voiceover, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "test-key")
+    monkeypatch.setitem(voiceover.PRESETS, "pr", voiceover.Preset("test-voice", "m"))
 
     def fake(text, prev, nxt, preset):
         p = voiceover.cache_path(text, prev, nxt, preset)
@@ -82,8 +84,32 @@ def test_chars_generated_counts_only_uncached(dirs, monkeypatch, capsys, tmp_pat
     first = capsys.readouterr().out
     n = len("Click the button once.") + len("And click it again.")
     assert f"characters generated: {n}" in first
+    monkeypatch.delenv("ELEVENLABS_API_KEY")  # fully cached: no key needed
     assert cli.main(["record", "fixture"]) == 0
     assert "characters generated: 0" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("key,voice,named", [
+    ("", "v", ["ELEVENLABS_API_KEY"]),
+    ("k", "", ["SHOWRUNNER_VOICE_ID"]),
+    ("", "", ["ELEVENLABS_API_KEY", "SHOWRUNNER_VOICE_ID"]),
+])
+def test_record_missing_settings_keeps_old_video(dirs, monkeypatch, capsys, tmp_path,
+                                                 key, voice, named):
+    from showrunner import voiceover
+    shutil.copy(FIXTURES / "ok_demo.py", dirs / "fixture.py")
+    monkeypatch.setattr(voiceover, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", key)
+    monkeypatch.setitem(voiceover.PRESETS, "pr", voiceover.Preset(voice, "m"))
+    old = paths.MEDIA_DIR / "demos" / "fixture" / "fixture.mp4"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"old")
+    assert cli.main(["record", "fixture"]) == 2
+    err = capsys.readouterr().err
+    for name in ("ELEVENLABS_API_KEY", "SHOWRUNNER_VOICE_ID"):
+        assert (name in err) == (name in named)
+    assert str(voiceover.ENV_FILE) in err and "Traceback" not in err
+    assert old.read_bytes() == b"old"
 
 
 def test_snapshot_prints_aria(dirs, site_url, capsys):
@@ -168,6 +194,9 @@ def test_setup_creates_data_dir_env_template_and_skill(home, tmp_path, capsys):
     assert (skill / "example_demo.py").is_file()
     out = capsys.readouterr().out
     assert "ELEVENLABS_API_KEY: missing" in out
+    reminder = out.split("claude code skill:")[1]
+    for name, url in cli.SETTING_URLS.items():
+        assert name in reminder and url in reminder
 
 
 def test_setup_keeps_existing_env_and_never_prints_values(home, capsys):
@@ -177,6 +206,7 @@ def test_setup_keeps_existing_env_and_never_prints_values(home, capsys):
     assert "sekrit-value" in (home / ".env").read_text()
     out = capsys.readouterr().out
     assert "sekrit-value" not in out and "v123" not in out
+    assert "For real audio" not in out
     assert "ELEVENLABS_API_KEY: set" in out and "SHOWRUNNER_VOICE_ID: set" in out
 
 

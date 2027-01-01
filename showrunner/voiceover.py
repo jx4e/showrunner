@@ -25,6 +25,10 @@ WORDS_PER_SEC = 2.6
 VOICE_ID = os.environ.get("SHOWRUNNER_VOICE_ID", "")
 
 
+class MissingSettings(RuntimeError):
+    """The ElevenLabs API key or voice ID needed for real audio is not set."""
+
+
 @dataclass(frozen=True)
 class Preset:
     voice_id: str
@@ -38,6 +42,18 @@ PRESETS: dict[str, Preset] = {
     "pr": Preset(VOICE_ID, "eleven_flash_v2_5"),
     "client": Preset(VOICE_ID, "eleven_v4"),
 }
+
+
+def require_settings(preset: Preset) -> None:
+    """Raise MissingSettings unless both the API key and the voice ID are set."""
+    missing = []
+    if not os.environ.get("ELEVENLABS_API_KEY"):
+        missing.append("ELEVENLABS_API_KEY")
+    if not preset.voice_id:
+        missing.append("SHOWRUNNER_VOICE_ID")
+    if missing:
+        raise MissingSettings(f"{' and '.join(missing)} not set; add to {ENV_FILE}, "
+                              "or use --dry-run to record without audio")
 
 
 def is_dry_run() -> bool:

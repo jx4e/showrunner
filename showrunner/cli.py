@@ -12,7 +12,8 @@ from urllib.parse import urlparse
 from . import paths, runner, voiceover
 from .demo import AuthExpired, DevServerDown, NarrationError, RemoteURLRefused
 
-KNOWN_ERRORS = (NarrationError, AuthExpired, RemoteURLRefused, DevServerDown)
+KNOWN_ERRORS = (NarrationError, AuthExpired, RemoteURLRefused, DevServerDown,
+                voiceover.MissingSettings)
 
 
 def _resolve_demo(name_or_path: str) -> Path:
@@ -36,7 +37,12 @@ def cmd_record(args) -> int:
     dry_run = args.dry_run or os.environ.get("SHOWRUNNER_DRY_RUN") == "1"
     demo_path = _resolve_demo(args.demo).resolve()
     out_dir = paths.MEDIA_DIR / "demos" / demo_path.stem
-    chars = None if dry_run else _uncached_chars(runner.load_demo(demo_path))
+    chars = None
+    if not dry_run:
+        module = runner.load_demo(demo_path)
+        chars = _uncached_chars(module)
+        if chars:  # fully cached demos need no key; check before old output is deleted
+            voiceover.require_settings(voiceover.PRESETS[module.DEMO.get("voice", "pr")])
     out = runner.record(demo_path, out_dir, dry_run=dry_run)
     print(out)
     if chars is not None:
@@ -106,6 +112,11 @@ def cmd_check(args) -> int:
     return subprocess.run(["bash", str(paths.CHECK_SCRIPT), args.video]).returncode
 
 
+SETTING_URLS = {
+    "ELEVENLABS_API_KEY": "https://elevenlabs.io/app/settings/api-keys",
+    "SHOWRUNNER_VOICE_ID": "https://elevenlabs.io/app/voice-library",
+}
+
 ENV_TEMPLATE = """\
 # showrunner settings. Only needed for real (non-dry) runs.
 ELEVENLABS_API_KEY=
@@ -148,11 +159,13 @@ def cmd_setup(args) -> int:
             f.write(ENV_TEMPLATE)
         print(f"created {paths.ENV_FILE} (fill it in for real runs)")
     values = dotenv_values(paths.ENV_FILE)  # checked for presence only, never printed
-    for key in ("ELEVENLABS_API_KEY", "SHOWRUNNER_VOICE_ID"):
+    missing = []
+    for key in SETTING_URLS:
         if values.get(key) or os.environ.get(key):
             print(f"{key}: set")
         else:
             print(f"{key}: missing - add it to {paths.ENV_FILE} (dry runs work without it)")
+            missing.append(key)
 
     for tool in ("ffmpeg", "ffprobe"):
         if shutil.which(tool):
@@ -170,6 +183,12 @@ def cmd_setup(args) -> int:
             problems.append("chromium")
 
     print(f"claude code skill: {_install_skill(args.link)}")
+
+    if missing:  # repeated last: the lines above scroll away during the Chromium install
+        print(f"\nFor real audio, add these to {paths.ENV_FILE}:")
+        for key in missing:
+            print(f"  {key}  (get one: {SETTING_URLS[key]})")
+        print("Dry runs work without them.\n")
 
     if problems:
         print(f"setup incomplete: {', '.join(problems)}", file=sys.stderr)
