@@ -30,7 +30,7 @@ def page(url):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(url)
-        expect(page.locator("#status")).to_have_text("Up to date")
+        expect(page.get_by_test_id("status")).to_have_text("Up to date")
         yield page
         browser.close()
     assert errors == []
@@ -95,16 +95,20 @@ def click_on(page, selector):
     page.frame_locator("iframe").locator(selector).click(force=True)
 
 
+def slider(page, name):
+    return page.get_by_role("slider", name=name, exact=True)
+
+
 def saved(page, css):
-    expect(page.locator("#status")).to_have_text("Saved")
+    expect(page.get_by_test_id("status")).to_have_text("Saved")
     return read_variables(css.read_text())
 
 
 def test_css_is_hidden_until_advanced(page, css):
-    expect(page.locator("#css")).to_be_hidden()
-    expect(page.locator("#path")).to_be_hidden()
+    expect(page.get_by_label("Theme CSS")).to_have_count(0)
+    expect(page.get_by_text("theme.css")).to_have_count(0)
     page.get_by_role("button", name="Advanced").click()
-    expect(page.locator("#css")).to_have_value(css.read_text())
+    expect(page.get_by_label("Theme CSS")).to_have_value(css.read_text())
 
 
 @pytest.mark.parametrize("selector,title", [
@@ -112,20 +116,20 @@ def test_css_is_hidden_until_advanced(page, css):
     ("#ring", "Highlight"), ("#pulse", "Click"), ("table", "Everything")])
 def test_clicking_a_part_selects_it(page, selector, title):
     click_on(page, selector)
-    expect(page.locator("#title")).to_have_text(title)
+    expect(page.get_by_role("heading", level=2)).to_have_text(title)
 
 
 def test_empty_card_area_selects_the_card(page):
     page.frame_locator("iframe").locator(".card").click(position={"x": 60, "y": 60}, force=True)
-    expect(page.locator("#title")).to_have_text("Title card")
+    expect(page.get_by_role("heading", level=2)).to_have_text("Title card")
 
 
 def test_each_part_is_edited_on_its_own(page, css):
     frame = page.frame_locator("iframe")
     click_on(page, "#heading")
-    page.get_by_label("Size", exact=True).fill("120")
+    slider(page, "Size").press("End")
     page.get_by_label("Text color", exact=True).fill("#ff0000")
-    expect(frame.locator("h1")).to_have_css("font-size", "120px")
+    expect(frame.locator("h1")).to_have_css("font-size", "200px")
     expect(frame.locator("h1")).to_have_css("color", "rgb(255, 0, 0)")
     expect(frame.locator(".caption")).to_have_css("color", "rgb(255, 255, 255)")
     click_on(page, "#pulse")
@@ -133,20 +137,32 @@ def test_each_part_is_edited_on_its_own(page, css):
     expect(frame.locator(".__showrunner_ring")).to_have_css("border-top-color", "rgb(255, 61, 113)")
     page.wait_for_timeout(600)
     values = saved(page, css)
-    assert values["--heading-size"] == "120px" and values["--heading-color"] == "#ff0000"
+    assert values["--heading-size"] == "200px" and values["--heading-color"] == "#ff0000"
     assert values["--click-color"] == "#0000ff" and values["--accent"] == DEFAULTS["--accent"]
 
 
 def test_background_controls(page, css):
     page.get_by_role("button", name="Title card").click()
-    expect(page.get_by_label("Background style")).to_have_value("gradient")
+    expect(page.get_by_role("radio", name="Gradient")).to_be_checked()
     page.get_by_label("Background second color").fill("#00ff00")
     page.wait_for_timeout(600)
     assert saved(page, css)["--card-background"] == "linear-gradient(135deg, #151a26, #00ff00)"
-    page.get_by_role("button", name="Caption").click()
-    page.get_by_label("Background opacity").fill("50")
+    page.get_by_role("button", name="Caption", exact=True).click()
+    slider(page, "Opacity").press("Home")
     page.wait_for_timeout(600)
-    assert saved(page, css)["--caption-background"] == "rgba(12, 15, 22, 0.5)"
+    assert saved(page, css)["--caption-background"] == "rgba(12, 15, 22, 0)"
+
+
+def test_weight_and_alignment(page, css):
+    click_on(page, "#heading")
+    page.get_by_role("combobox", name="Weight").click()
+    page.get_by_role("option", name="Light").click()
+    page.get_by_role("button", name="Title card").click()
+    page.get_by_role("radio", name="Left").click()
+    expect(page.frame_locator("iframe").locator(".card")).to_have_css("text-align", "left")
+    page.wait_for_timeout(600)
+    values = saved(page, css)
+    assert values["--heading-weight"] == "300" and values["--card-align"] == "left"
 
 
 def test_font_by_name(page, css):
@@ -161,9 +177,9 @@ def test_undo_steps_back(page, css):
     undo = page.get_by_role("button", name="Undo")
     expect(undo).to_be_disabled()
     click_on(page, "#caption")
-    page.get_by_label("Corner rounding", exact=True).fill("0")
+    slider(page, "Corner rounding").press("Home")
     expect(undo).to_be_enabled()
-    page.get_by_label("Size", exact=True).fill("50")
+    slider(page, "Size").press("End")
     page.wait_for_timeout(600)
     undo.click()
     caption = page.frame_locator("iframe").locator(".caption")
@@ -172,19 +188,19 @@ def test_undo_steps_back(page, css):
     undo.click()
     expect(undo).to_be_disabled()
     assert css.read_bytes() == before
-    expect(page.get_by_label("Corner rounding", exact=True)).to_have_value("12")
+    expect(slider(page, "Corner rounding")).to_have_attribute("aria-valuenow", "12")
 
 
 def test_advanced_css_is_live_and_simple_controls_say_when_it_wins(page, css):
     page.get_by_role("button", name="Advanced").click()
-    page.locator("#css").fill(".caption { border-radius: 3px; }")
+    page.get_by_label("Theme CSS").fill(".caption { border-radius: 3px; }")
     caption = page.frame_locator("iframe").locator(".caption")
     expect(caption).to_have_css("border-top-left-radius", "3px")
     assert css.read_text() == ".caption { border-radius: 3px; }"
     click_on(page, "#caption")
-    expect(page.locator("#css")).to_be_hidden()
-    expect(page.get_by_label("Corner rounding", exact=True)).to_be_disabled()
-    expect(page.get_by_label("Size", exact=True)).to_be_enabled()
+    expect(page.get_by_label("Theme CSS")).to_have_count(0)
+    expect(slider(page, "Corner rounding")).to_be_disabled()
+    expect(slider(page, "Size")).to_be_enabled()
 
 
 def test_advanced_css_never_overwrites_an_outside_edit(css):
@@ -206,9 +222,9 @@ def test_page_follows_the_file_and_reports_missing_assets(page, css):
     expect(frame.locator(".card")).to_have_css("border-top-width", "9px")
     expect(frame.locator("h1")).to_have_text("My heading")
     expect(page.get_by_label("Text color", exact=True)).to_have_value("#123456")
-    expect(page.locator("#missing")).to_contain_text("logo.svg")
+    expect(page.get_by_text("Not found in the theme's folder: logo.svg")).to_be_visible()
     (css.parent / "logo.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>')
-    expect(page.locator("#missing")).to_be_hidden()
+    expect(page.get_by_text("Not found in the theme's folder")).to_have_count(0)
 
 
 def test_default_theme_cannot_be_edited(capsys):

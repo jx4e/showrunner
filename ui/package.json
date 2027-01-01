@@ -1,0 +1,24 @@
+{
+  "name": "showrunner-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc && vite build",
+    "watch": "vite build --watch",
+    "check": "tsc"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "0.7.37",
+    "@astryxdesign/theme-neutral": "0.7.37",
+    "@stylexjs/stylex": "0.19.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
+  }
+}

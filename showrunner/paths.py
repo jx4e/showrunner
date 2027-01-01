@@ -11,6 +11,7 @@ from pathlib import Path
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 SKILL_DIR = PACKAGE_DIR / "skill"
+UI_DIR = PACKAGE_DIR / "ui"  # built from ui/ at the top of the repo
 EXAMPLE_DEMO = SKILL_DIR / "example_demo.py"
 EXAMPLE_SITE = PACKAGE_DIR / "example" / "site"
 CHECK_SCRIPT = PACKAGE_DIR / "video" / "check_video.sh"
