@@ -134,3 +134,18 @@ def read_colors(browser: Browser, work: Path, theme: Theme) -> tuple[str, str]:
         return color("--ring-color"), color("--click-color")
     finally:
         context.close()
+
+
+def same_color(browser: Browser, a: str, b: str) -> bool:
+    """Whether two CSS colors look the same however they are written, e.g. red and #f00."""
+    page = browser.new_page()
+    try:
+        return page.evaluate("""colors => {
+            const [a, b] = colors.map(c => {
+                document.body.style.color = c;
+                return getComputedStyle(document.body).color;
+            });
+            return a === b;
+        }""", [a, b])
+    finally:
+        page.close()

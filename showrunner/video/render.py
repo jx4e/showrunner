@@ -1,4 +1,5 @@
 """Render: apply zooms, overlays and timed narration cues to the raw capture."""
+import secrets
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -80,10 +81,11 @@ def mux(video: Path, cues: list[Cue], out: Path, trim_start: float = 0.0, fps: i
         zooms: Sequence[Zoom] = (), overlays: Sequence[Overlay] = ()) -> Path:
     """Trim `video` to begin at `trim_start`, lay each cue at `cue.start - trim_start`.
 
-    Writes `<out>.part.mp4` then renames, so a failed mux leaves no mp4 behind.
+    Writes a part file then renames, so a failed mux leaves no mp4 behind. Each call has its own
+    part file, so when two build the same mp4 at once the last to finish wins with a whole video.
     """
     out = Path(out)
-    part = out.with_suffix(".part.mp4")
+    part = out.with_suffix(f".{secrets.token_hex(4)}.part.mp4")
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{trim_start:.3f}", "-i", str(video)]
     for cue in cues:
         cmd += ["-i", str(cue.path)]

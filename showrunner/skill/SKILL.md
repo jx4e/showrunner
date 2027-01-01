@@ -23,7 +23,7 @@ skips the voice, but it still drives the real local app and everything it's conn
 
 | Fact | Consequence |
 |---|---|
-| Invoke from any repo: `showrunner <record\|theme\|login\|snapshot\|check\|credits> ...` | If `showrunner` isn't found, ask the user to install it (`uv tool install` from the showrunner repo, then `showrunner setup`); never copy showrunner into the app repo |
+| Invoke from any repo: `showrunner <record\|render\|theme\|login\|snapshot\|check\|credits> ...` | If `showrunner` isn't found, ask the user to install it (`uv tool install` from the showrunner repo, then `showrunner setup`); never copy showrunner into the app repo |
 | Demo files: `~/.showrunner/demos/<name>.py`; `record <name>` finds them by bare name | Demo scripts never go inside the app repo |
 | Outputs: `~/.showrunner/media/demos/<name>/<name>.mp4`; dry runs `<name>.dry.mp4` | Previous outputs for that name are deleted at the start of each record |
 | On failure: **no mp4**; `error.txt` (traceback) + `error.png` (screenshot at the failure, when the browser got that far) in the output dir | Read both before changing anything |
@@ -104,7 +104,10 @@ unless the user asks for one: their default, if any, applies by itself. To make 
    If the user wants to adjust it themselves, give them `showrunner theme edit <name>` (no `--png`) to run: a
    live page where they click a part to change it, saved to `theme.css`. It runs until stopped, so start it in the background if
    you run it, and re-read `theme.css` before editing it again.
-3. Set `DEMO["theme"] = "<name>"`. Re-recording with a new theme costs no credits if the audio is cached.
+3. Set `DEMO["theme"] = "<name>"` so later recordings use it. For a video that's already recorded, don't
+   record again: `showrunner render <name> --theme <theme>` (add `--dry-run` for the dry run's video)
+   rebuilds the mp4 in place with new title cards and captions, free and without the app running.
+   If it warns that the ring or click color is part of the footage, only a new `record` changes that.
 
 ## Plan the story first
 
@@ -221,6 +224,7 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | A new tab or popup (`target=_blank`, OAuth) is missing from the video | New tabs and popups are not recorded; keep the demo in one tab |
 | Teardown actions missing from the video | Expected: `teardown()` runs off camera, the video ends when the last line finishes |
 | Video much longer than intended | Narration over budget (2.6 words/s) or long pauses. Cut words first |
+| `no kept recording` / `has only a dry-run recording` / `different version of showrunner` from `render` | Nothing usable to rebuild from: follow the message (add or drop `--dry-run`), or `record` again. `render` can't pick up edits to the demo script either |
 | `no theme ...` / `theme ... couldn't load` | Wrong theme name, or `theme.css` points at a font or image that isn't in its folder |
 | Long silence in the final | A slow step without narration over it; extend the line covering it |
 | Credits burned during iteration | Ran without `--dry-run` before the dry run looked right |

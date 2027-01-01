@@ -40,7 +40,8 @@ class Recording:
     zooms: list[Zoom] = field(default_factory=list)
     captions: bool = True
     theme: str = "default"
-    colors: tuple[str, str] = ("", "")  # ring and click pulse: already part of the footage
+    # ring and click pulse: already part of the footage, or "" if it has none
+    colors: tuple[str, str] = ("", "")
 
 
 def folder_for(out_dir: Path, dry_run: bool) -> Path:
@@ -82,6 +83,8 @@ def load(folder: Path) -> Recording:
         data = json.loads((folder / DATA).read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise RecordingError(f"no kept recording in {folder}; record the demo first") from None
+    except ValueError:
+        raise RecordingError(f"{folder / DATA} is damaged; record the demo again") from None
     found = data.pop("format", None)
     if found != FORMAT:
         raise RecordingError(f"{folder} was made by a different version of showrunner "

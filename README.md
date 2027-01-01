@@ -57,7 +57,7 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
 | `themes/<name>/theme.css` | themes, with their fonts and images beside them |
 | `env-checks/<repo>.md` | the skill's environment safety notes for each app |
 | `media/demos/<name>/` | videos (`<name>.mp4`, dry runs `<name>.dry.mp4`; `error.txt`/`error.png` on failure) |
-| `media/demos/<name>/recording/` | the latest raw recording and its timings (`recording.dry/` for dry runs), kept so videos can be changed without recording again. About 1 MB a minute for a simple app, 100 MB or more with constant movement. Safe to delete |
+| `media/demos/<name>/recording/` | the latest raw recording and its timings (`recording.dry/` for dry runs), kept so `render` can rebuild the video without recording again. About 1 MB a minute for a simple app, 100 MB or more with constant movement. Safe to delete |
 | `media/voiceovers/` | cached audio; delete it and every line is billed again |
 | `media/themes/` | pictures from `theme edit --png` |
 | `media/snapshots/` | screenshots from `snapshot` |
@@ -71,6 +71,10 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
 - `record <name-or-path> [--dry-run]`: a bare name means `~/.showrunner/demos/<name>.py`.
   - **Dry-run first.** A real run prints how many characters were newly generated.
   - `SHOWRUNNER_DRY_RUN=1` also forces a dry run.
+- `render <name-or-path> [--dry-run] [--theme NAME]`: rebuilds the mp4 from the last recording, replacing it. Doesn't need your app, its dev server or the demo script, and costs no credits.
+  - `--dry-run` rebuilds the dry run's video.
+  - `--theme` tries another look on the title cards and captions. Without it, the theme it was recorded with is used, including any edits you've made to it since.
+  - The highlight ring and click pulse are part of the footage. If the theme changes their color, `render` warns you that you need to record again to see it.
 - `theme new <name>`: creates a theme for you to edit.
 - `theme edit [name] [--no-open] [--port N]`: opens the live editor, until you press Ctrl-C. With `--png`, saves a picture of its preview instead and exits.
 - `check <video>`: prints duration, size, audio and gap info, and the path of a contact sheet PNG.
@@ -96,7 +100,7 @@ A theme is a CSS file that restyles title cards, captions, and the color of the 
 2. `showrunner theme edit acme` opens a live preview in your browser. Click a part of it (title card, heading, subtitle, caption, highlight or click) to change just that part. Changes save as you make them. **Advanced** shows the CSS itself. Or ask Claude to match the theme to your site.
 
    Most themes only change the variables at the top of the file; any other CSS for `.card` and `.caption` works too. Put fonts and images in the same folder and use relative URLs.
-3. Use it with `"theme": "acme"` in a video's `DEMO`, or for every video with `SHOWRUNNER_THEME=acme` in `~/.showrunner/.env`. `"theme": "default"` is the built-in look.
+3. Use it with `"theme": "acme"` in a video's `DEMO`, or for every video with `SHOWRUNNER_THEME=acme` in `~/.showrunner/.env`. `"theme": "default"` is the built-in look. To change the theme of a video you've already recorded, run `showrunner render <name> --theme acme`.
 
 The ring and pulse only take their colors from the theme (`--accent`, or `--ring-color` and `--click-color`). Captions are split by character count, so check the preview if you make their text larger.
 

@@ -197,6 +197,14 @@ def _run_demo(module: ModuleType, demo: Demo, out_dir: Path) -> float:
     return end
 
 
+def _colors_in_footage(demo: Demo, colors: tuple[str, str], end: float) -> tuple[str, str]:
+    """Blank out a color nothing was drawn in on camera: a new theme can change it freely."""
+    start = demo.first_cue_at or 0.0
+    ring, pulse = (color if any(a < end and b > start for a, b in drawn) else ""
+                   for color, drawn in zip(colors, (demo.rings, demo.pulses)))
+    return ring, pulse
+
+
 def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool) -> Path:
     cfg = module.DEMO
     base_url: str = cfg["base_url"]
@@ -250,7 +258,7 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool) -> Path
                     lines=[saved.Line(key, text, *demo.spoken[key], audio=lines[key][0])
                            for key, text in module.NARRATION],
                     cards=demo.cards, zooms=demo.zooms, captions=cfg.get("captions", True),
-                    theme=theme.name, colors=colors)
+                    theme=theme.name, colors=_colors_in_footage(demo, colors, end))
                 out = compose(browser, work, recording, theme,
                               out_dir / f"{name}{'.dry' if dry_run else ''}.mp4")
             except BaseException:
