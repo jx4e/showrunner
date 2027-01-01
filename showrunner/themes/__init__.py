@@ -1,1 +1,1 @@
-"""Themes: loading them, the live editor and the PNG preview."""
+"""Themes: loading them, and the live editor."""

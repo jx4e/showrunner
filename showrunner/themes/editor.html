@@ -68,7 +68,7 @@
 <datalist id="fonts"></datalist>
 <script type="application/json" id="config">__CONFIG__</script>
 <script>
-const { defaults, captionChars } = JSON.parse(document.getElementById('config').textContent);
+const { defaults, captionChars, samples } = JSON.parse(document.getElementById('config').textContent);
 const $ = (id) => document.getElementById(id);
 const frame = document.querySelector('iframe');
 const SYSTEM = 'System';
@@ -82,9 +82,9 @@ const PARTS = {
   all: { label: 'Everything', hint: 'Click any part of the preview to edit just that part. These apply wherever a part has no setting of its own.',
     controls: [['--font', 'Font', 'font'], ['--text', 'Text color', 'color'], ['--accent', 'Highlight and click color', 'color']] },
   card: { label: 'Title card', el: '.card', controls: [['--card-background', 'Background', 'background'], ['--card-align', 'Alignment', 'align']] },
-  heading: { label: 'Heading', el: '#heading', text: 'Bulk export', controls: textControls('heading', 40, 200) },
-  subtitle: { label: 'Subtitle', el: '#subtitle', text: '50 clients, one file', controls: textControls('subtitle', 20, 100) },
-  caption: { label: 'Caption', el: '#caption', text: 'This is a caption at its full length, so you can see how two lines sit together.',
+  heading: { label: 'Heading', el: '#heading', controls: textControls('heading', 40, 200) },
+  subtitle: { label: 'Subtitle', el: '#subtitle', controls: textControls('subtitle', 20, 100) },
+  caption: { label: 'Caption', el: '#caption',
     controls: [...textControls('caption', 24, 64), ['--caption-background', 'Background', 'background'], ['--caption-radius', 'Corner rounding', 'radius', 0, 40]] },
   ring: { label: 'Highlight', hint: 'Drawn around whatever the video points out.', controls: [['--ring-color', 'Color', 'color']] },
   click: { label: 'Click', hint: 'Pulses under the cursor on each click.', controls: [['--click-color', 'Color', 'color']] },
@@ -240,8 +240,6 @@ const BUILD = {
 };
 BUILD.radius = BUILD.size;
 
-const samples = Object.fromEntries(Object.entries(PARTS).filter(([, p]) => p.text).map(([id, p]) => [id, p.text]));
-
 function choose(id) {
   if (!$('css-panel').hidden) showAdvanced(false);
   selected = id;
@@ -251,7 +249,7 @@ function choose(id) {
   $('hint').textContent = part.hint ?? '';
   $('hint').hidden = !part.hint;
   $('controls').replaceChildren();
-  if (part.text) {
+  if (id in samples) {
     const input = make(id === 'caption' ? 'textarea' : 'input', { value: samples[id], id: 'sample', oninput: () => { samples[id] = input.value; apply(); } });
     if (id === 'caption') { input.rows = 3; input.maxLength = captionChars; } else input.type = 'text';
     $('controls').append(make('div', { className: 'field' }, make('div', { className: 'top' }, make('label', { htmlFor: 'sample', textContent: 'Sample text' })),

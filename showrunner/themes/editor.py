@@ -6,6 +6,7 @@ its own controls rewrite only the value of a variable, leaving the rest of the f
 import html
 import json
 import re
+import tempfile
 import threading
 import time
 from collections.abc import Iterator
@@ -15,13 +16,20 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from ..recording.capture import cursor_script
+from playwright.sync_api import sync_playwright
+
+from ..recording.capture import LAUNCH_ARGS, cursor_script
 from ..video.overlays import CAPTION_BOTTOM, CAPTION_CHARS, CAPTION_MARGIN
-from .theme import BASE_CSS, DEFAULT, Theme, ThemeError
+from .theme import BASE_CSS, DEFAULT, Theme, ThemeError, read_colors
 
 OPAQUE = re.compile(r"""/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'"""
                     r"""|url\(\s*(?!["'\s])[^)]*\)""", re.DOTALL)
 MAX_BODY = 100_000
+SAMPLES = {
+    "heading": "Bulk export",
+    "subtitle": "50 clients, one file",
+    "caption": "This is a caption at its full length, so you can see how two lines sit together.",
+}
 
 
 def _mask(css: str) -> str:
@@ -162,23 +170,24 @@ class _Editor:
             return self._state() | {"stale": True}
 
     def page(self) -> str:
-        config = json.dumps({"defaults": DEFAULTS, "captionChars": CAPTION_CHARS})
+        config = json.dumps({"defaults": DEFAULTS, "captionChars": CAPTION_CHARS,
+                             "samples": SAMPLES})
         return (BASE_CSS.with_name("editor.html").read_text()
                 .replace("__NAME__", html.escape(self.name))
                 .replace("__PATH__", html.escape(str(self.css)))
                 .replace("__CONFIG__", config.replace("<", "\\u003c")))
 
     def frame(self) -> str:
-        """The live version of preview.py's PNG: same markup and CSS as a recording."""
+        """The preview: the same markup and CSS as a recording, over a sample app."""
         # cursor.js stays out of iframes when recording; here the iframe is the point
         script = cursor_script("var(--ring-color)", "var(--click-color)").replace("window.top !== window || ", "")
         return f"""<!doctype html><meta charset="utf-8">
 <link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/v/0/theme.css" id="theme">
-<body style="margin:0;background:none;overflow:hidden">{BASE_CSS.with_name("preview.html").read_text()}
+<body style="margin:0;background:none;overflow:hidden">{BASE_CSS.with_name("sample_app.html").read_text()}
 <div style="position:absolute;top:0;left:0;width:1920px;height:1080px;overflow:hidden">
-  <div class="card"><h1 id="heading"></h1><p id="subtitle"></p></div></div>
+  <div class="card"><h1 id="heading">{SAMPLES["heading"]}</h1><p id="subtitle">{SAMPLES["subtitle"]}</p></div></div>
 <div class="shot" style="bottom:{CAPTION_BOTTOM - CAPTION_MARGIN}px;width:max-content;padding:{CAPTION_MARGIN}px">
-  <div class="caption" id="caption"></div></div>
+  <div class="caption" id="caption">{SAMPLES["caption"]}</div></div>
 <script>{script}</script>
 <script>
   const box = (id) => document.getElementById(id).getBoundingClientRect();
@@ -296,3 +305,25 @@ def serve_editor(theme: Theme, port: int = 0) -> Iterator[str]:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def save_png(theme: Theme, out: Path) -> Path:
+    """Save the editor's preview as a 1920x2160 PNG, for looking at without a browser window."""
+    with serve_editor(theme) as url, sync_playwright() as pw, \
+            tempfile.TemporaryDirectory() as work:
+        browser = pw.chromium.launch(headless=True, args=LAUNCH_ARGS)
+        try:
+            read_colors(browser, Path(work), theme)  # the same checks a recording makes
+            page = browser.new_page(viewport={"width": 1920, "height": 2160})
+            page.goto(url + "frame")
+            page.evaluate("""async () => {
+                await document.fonts.ready;
+                Element.prototype.remove = () => {};  // hold a click pulse for the screenshot
+                window.__showrunner.pulse();
+                for (const a of document.getAnimations()) { a.pause(); a.currentTime = 150; }
+            }""")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(out), scale="css")
+        finally:
+            browser.close()
+    return out

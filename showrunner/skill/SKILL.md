@@ -99,9 +99,9 @@ unless the user asks for one: their default, if any, applies by itself. To make 
 1. `showrunner theme new <name>` prints the path of a starter `theme.css`. Edit the variables
    first, including the per-component ones its comments list; add `.card` / `.caption` rules only if those aren't enough. To match an app, take colors
    and fonts from its source. Copy fonts and logos into the theme's folder and use relative URLs.
-2. `showrunner theme preview <name>` prints a PNG path. **Read it** and check: text contrast on the
+2. `showrunner theme edit <name> --png` saves a picture of the theme and prints its path. **Read it** and check: text contrast on the
    card and caption, caption still two lines at most, ring visible on a light page, logo size.
-   If the user wants to adjust it themselves, give them `showrunner theme edit <name>` to run: a
+   If the user wants to adjust it themselves, give them `showrunner theme edit <name>` (no `--png`) to run: a
    live page where they click a part to change it, saved to `theme.css`. It runs until stopped, so start it in the background if
    you run it, and re-read `theme.css` before editing it again.
 3. Set `DEMO["theme"] = "<name>"`. Re-recording with a new theme costs no credits if the audio is cached.

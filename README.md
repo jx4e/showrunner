@@ -58,7 +58,7 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
 | `env-checks/<repo>.md` | the skill's environment safety notes for each app |
 | `media/demos/<name>/` | videos (`<name>.mp4`, dry runs `<name>.dry.mp4`; `error.txt`/`error.png` on failure) |
 | `media/voiceovers/` | cached audio; delete it and every line is billed again |
-| `media/themes/` | theme previews |
+| `media/themes/` | pictures from `theme edit --png` |
 | `media/snapshots/` | screenshots from `snapshot` |
 
 ## Commands
@@ -71,8 +71,7 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
   - **Dry-run first.** A real run prints how many characters were newly generated.
   - `SHOWRUNNER_DRY_RUN=1` also forces a dry run.
 - `theme new <name>`: creates a theme for you to edit.
-- `theme edit [name] [--no-open] [--port N]`: opens the live editor, until you press Ctrl-C.
-- `theme preview [name]`: draws the theme to a PNG, without recording anything.
+- `theme edit [name] [--no-open] [--port N]`: opens the live editor, until you press Ctrl-C. With `--png`, saves a picture of its preview instead and exits.
 - `check <video>`: prints duration, size, audio and gap info, and the path of a contact sheet PNG.
 - `credits`: shows how many ElevenLabs characters you have left.
 
@@ -96,8 +95,7 @@ A theme is a CSS file that restyles title cards, captions, and the color of the 
 2. `showrunner theme edit acme` opens a live preview in your browser. Click a part of it (title card, heading, subtitle, caption, highlight or click) to change just that part. Changes save as you make them. **Advanced** shows the CSS itself. Or ask Claude to match the theme to your site.
 
    Most themes only change the variables at the top of the file; any other CSS for `.card` and `.caption` works too. Put fonts and images in the same folder and use relative URLs.
-3. `showrunner theme preview acme` saves the same preview as a PNG and prints its path.
-4. Use it with `"theme": "acme"` in a video's `DEMO`, or for every video with `SHOWRUNNER_THEME=acme` in `~/.showrunner/.env`. `"theme": "default"` is the built-in look.
+3. Use it with `"theme": "acme"` in a video's `DEMO`, or for every video with `SHOWRUNNER_THEME=acme` in `~/.showrunner/.env`. `"theme": "default"` is the built-in look.
 
 The ring and pulse only take their colors from the theme (`--accent`, or `--ring-color` and `--click-color`). Captions are split by character count, so check the preview if you make their text larger.
 
@@ -108,7 +106,7 @@ The ring and pulse only take their colors from the theme (`--accent`, or `--ring
 | `cli.py`, `paths.py` | the commands, and where files are kept |
 | `recording/` | runs a demo in the browser, captures it and generates the narration |
 | `video/` | builds the mp4: zooms, title cards, captions, audio; also the `check` script |
-| `themes/` | theme loading, the live editor and the PNG preview |
+| `themes/` | theme loading and the live editor |
 | `example/` | the sample site used by `selftest` and the tests |
 | `skill/` | the Claude Code skill and its example demo |
 

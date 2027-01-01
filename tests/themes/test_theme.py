@@ -120,12 +120,15 @@ def run(demo):
     assert g > 200 and r < 60 and b < 60
 
 
-def test_cli_new_and_preview(capsys):
+def test_cli_new_and_png(capsys):
     assert cli.main(["theme", "new", "acme"]) == 0
     assert str(paths.THEMES_DIR / "acme" / "theme.css") in capsys.readouterr().out
-    assert cli.main(["theme", "preview", "acme"]) == 0
+    assert cli.main(["theme", "edit", "acme", "--png"]) == 0
     png = Path(capsys.readouterr().out.strip())
     assert Image.open(png).size == (1920, 2160)
+    (paths.THEMES_DIR / "acme" / "theme.css").write_text('.card::after { content: url("gone.png"); }')
+    assert cli.main(["theme", "edit", "acme", "--png"]) == 2
+    assert "gone.png" in capsys.readouterr().err
     shutil.rmtree(paths.THEMES_DIR / "acme")
-    assert cli.main(["theme", "preview", "acme"]) == 2
+    assert cli.main(["theme", "edit", "acme", "--png"]) == 2
     assert "Traceback" not in capsys.readouterr().err
