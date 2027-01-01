@@ -46,7 +46,12 @@ export function Videos() {
     main.current?.scrollIntoView();  // on a narrow screen the list is below
   }, [name]);
 
-  const open = name ? demos?.find((d) => d.name === name) : demos?.[0];
+  // With no name in the address, stay on the demo shown first, even when a newer one appears.
+  const [shownFirst, setShownFirst] = useState('');
+  const named = demos?.find((d) => d.name === (name || shownFirst));
+  const open = name ? named : named ?? demos?.[0];
+  if (!name && open && open.name !== shownFirst) setShownFirst(open.name);
+
   return <div className={demos?.length ? 'videos' : 'videos empty'}>
     {demos && demos.length > 0 && <aside>
       <Heading level={1}>Videos</Heading>

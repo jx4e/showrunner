@@ -14,10 +14,12 @@ from playwright.sync_api import expect, sync_playwright
 
 from showrunner import paths
 from showrunner.app.server import serve_app
+from showrunner.recording import runner
+from showrunner.recording.demo import DevServerDown
 
 ERROR = """Traceback (most recent call last):
   File "invoices.py", line 9, in run
-showrunner.recording.demo.DevServerDown: http://localhost:3000 is not reachable
+playwright._impl._errors.TimeoutError: Page.click: Timeout 30000ms exceeded.
 """
 
 
@@ -114,6 +116,44 @@ def test_browse_play_and_seek(page, url, add):
     expect(title(page)).to_have_text("clients")
 
 
+def play(page):
+    page.locator("video").evaluate("(v) => { v.muted = true; return v.play(); }")
+    page.wait_for_function("document.querySelector('video').currentTime > 0.2")
+
+
+def assert_still_playing(page, src):
+    video = page.locator("video")
+    assert video.get_attribute("src") == src
+    assert video.evaluate("(v) => !v.paused && v.currentTime > 0.2")
+
+
+def test_a_newer_demo_does_not_replace_the_one_playing(page, url, add, demos):
+    add("clients", date=1000)
+    page.goto(url)
+    play(page)
+    src = page.locator("video").get_attribute("src")
+    add("newer", date=2000)
+    expect(page.get_by_role("link").first).to_contain_text("newer")
+    expect(title(page)).to_have_text("clients")
+    assert_still_playing(page, src)
+    shutil.rmtree(demos / "clients")  # only then does it move on
+    expect(title(page)).to_have_text("newer")
+
+
+def test_a_real_run_does_not_replace_the_first_dry_run_playing(page, url, add):
+    (paths.DEMOS_DIR / "clients.py").write_text("")
+    page.goto(url + "#clients")
+    expect(page.get_by_role("heading", name="No video yet")).to_be_visible()
+    add("clients", ".dry", date=1000)
+    expect(page.locator("video")).to_be_visible()
+    play(page)
+    src = page.locator("video").get_attribute("src")
+    assert "/dry?" in src
+    add("clients", date=2000)
+    expect(row(page, "clients")).to_contain_text("Real run")
+    assert_still_playing(page, src)
+
+
 def test_switch_between_real_and_dry(page, url, add):
     add("clients", date=2000)
     add("clients", ".dry", date=1000)
@@ -131,14 +171,28 @@ def test_shows_the_last_failure_until_it_is_fixed(page, url, demos):
     (folder / "error.txt").write_text(ERROR)
     page.goto(url)
     expect(row(page, "invoices")).to_contain_text("Failed")
-    expect(page.get_by_text("DevServerDown: http://localhost:3000 is not reachable",
+    expect(page.get_by_text("TimeoutError: Page.click: Timeout 30000ms exceeded.",
                             exact=True)).to_be_visible()
     expect(page.get_by_text('File "invoices.py", line 9')).to_be_visible()
     page.wait_for_function("document.querySelector('.failure img').naturalWidth === 32")
     (paths.DEMOS_DIR / "invoices.py").write_text("")
     (folder / "error.txt").unlink()
     expect(page.get_by_text("showrunner record invoices --dry-run", exact=True)).to_be_visible()
-    expect(page.get_by_text("DevServerDown")).to_have_count(0)
+    expect(page.get_by_text("TimeoutError")).to_have_count(0)
+
+
+def test_shows_a_run_that_failed_before_the_browser_started(page, url, add, demos):
+    add("invoices", ".dry")
+    page.goto(url)
+    expect(page.locator("video")).to_be_visible()
+    script = paths.DEMOS_DIR / "invoices.py"
+    script.write_text('NARRATION = []\nDEMO = {"base_url": "http://127.0.0.1:9"}\n'
+                      'def run(demo):\n    pass\n')
+    with pytest.raises(DevServerDown):
+        runner.record(script, demos / "invoices", dry_run=True)
+    expect(row(page, "invoices")).to_contain_text("Failed")
+    expect(page.get_by_text("DevServerDown: http://127.0.0.1:9 is not reachable").first) \
+        .to_be_visible()
 
 
 def test_a_replaced_video_is_loaded_again(page, url, add):

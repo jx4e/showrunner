@@ -3,9 +3,9 @@
 Order of work in `record`, chosen so the video never freezes and a failure never
 leaves a misleading mp4 behind:
 
-1. guards (localhost, reachable) - nothing touched yet;
-2. (done first, before the guards) delete the previous output of the variant being
-   produced (<name>.mp4 or <name>.dry.mp4) plus error.txt and error.png;
+1. delete the previous output of the variant being produced (<name>.mp4 or
+   <name>.dry.mp4) plus error.txt and error.png; any failure after this writes error.txt;
+2. load the script and check its URL (localhost, reachable);
 3. resolve ALL narration audio (synthesize, or estimate in dry run) before the
    screencast starts - a blocking network call during capture freezes frames;
 4. launch Chromium, capture into out_dir/_work, run setup/run/check_all_spoken
@@ -289,14 +289,12 @@ def record(demo_path: Path, out_dir: Path, dry_run: bool) -> Path:
         for stale in (variant, "error.txt", "error.png"):
             (out_dir / stale).unlink(missing_ok=True)
 
-        module = load_demo(demo_path)
-        cfg = module.DEMO
-        _guard_url(cfg["base_url"], bool(cfg.get("allow_remote", False)))
-        _check_reachable(cfg["base_url"])
-
         out_dir.mkdir(parents=True, exist_ok=True)
-
         try:
+            module = load_demo(demo_path)
+            cfg = module.DEMO
+            _guard_url(cfg["base_url"], bool(cfg.get("allow_remote", False)))
+            _check_reachable(cfg["base_url"])
             return _record(module, name, out_dir, dry_run)
         except BaseException:
             (out_dir / "error.txt").write_text(traceback.format_exc())

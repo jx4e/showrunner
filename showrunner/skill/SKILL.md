@@ -224,7 +224,7 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | Expired session not detected, video shows a login screen | First `goto` was a public page, or no `signed_in_selector`. Make the first navigation an auth-only page and set the selector |
 | `is not localhost/127.0.0.1` / `navigation to ... blocked` | `base_url` isn't localhost, or the demo navigated the main frame to a non-local host. Use the local dev server; only `DEMO['allow_remote'] = True` lifts this |
 | `is not reachable ...; is the dev server running?` | Dev server not running / wrong port |
-| No mp4 after a run | It failed. Errors before launch (URL guard, server down, bad demo file) print to stderr only; later failures also leave `error.txt` and `error.png` in `~/.showrunner/media/demos/<name>/`: read both |
+| No mp4 after a run | It failed. Read `error.txt` in `~/.showrunner/media/demos/<name>/`, and `error.png` if the browser got that far (not when the server is down, the URL is refused or the demo file is bad) |
 | Cursor vanishes over a dialog or popover | Native `<dialog>.showModal()` and popovers render above the cursor, so the cursor is hidden there |
 | A new tab or popup (`target=_blank`, OAuth) is missing from the video | New tabs and popups are not recorded; keep the demo in one tab |
 | Teardown actions missing from the video | Expected: `teardown()` runs off camera, the video ends when the last line finishes |

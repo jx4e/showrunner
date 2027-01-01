@@ -31,6 +31,7 @@ export function DemoView({ demo, autoPlay }: { demo: Demo; autoPlay: boolean }) 
   const { name, videos, error } = demo;
   const [first] = useState(videos[0]);
   const [kind, setKind] = useState(first?.kind);  // stay on it, even if the other kind is recorded meanwhile
+  if (!kind && videos[0]) setKind(videos[0].kind);
   const video = videos.find((v) => v.kind === kind) ?? videos[0];
   return <>
     <header>

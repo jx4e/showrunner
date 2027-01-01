@@ -111,6 +111,7 @@ def test_dev_server_down(tmp_path, monkeypatch):
     no_browser(monkeypatch)
     with pytest.raises(DevServerDown, match=url):
         runner.record(DEMOS / "ok_demo.py", tmp_path / "out", dry_run=False)
+    assert f"{url} is not reachable" in (tmp_path / "out" / "error.txt").read_text()
 
 
 def test_missing_auth_file_raises_auth_expired(tmp_path, monkeypatch, site_url):
@@ -213,6 +214,7 @@ def test_stale_output_deleted_before_guards(tmp_path, monkeypatch):
     with pytest.raises(RemoteURLRefused):
         runner.record(DEMOS / "ok_demo.py", out_dir, dry_run=False)
     assert not (out_dir / "ok_demo.mp4").exists()
+    assert "https://example.com is not localhost" in (out_dir / "error.txt").read_text()
 
 
 def test_stale_output_deleted_when_demo_fails_to_load(tmp_path):
@@ -224,6 +226,7 @@ def test_stale_output_deleted_when_demo_fails_to_load(tmp_path):
     with pytest.raises(ValueError):
         runner.record(bad, out_dir, dry_run=True)
     assert not (out_dir / "bad.dry.mp4").exists()
+    assert "missing run" in (out_dir / "error.txt").read_text()
 
 
 def test_offsite_navigation_refused(tmp_path):
