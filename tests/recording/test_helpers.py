@@ -1,8 +1,8 @@
 import pytest
 from playwright.sync_api import sync_playwright
 
-from showrunner.capture import Capture
-from showrunner.demo import Demo
+from showrunner.recording.capture import Capture
+from showrunner.recording.demo import Demo
 
 
 @pytest.fixture(scope="module")

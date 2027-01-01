@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from showrunner import runner, voiceover
-from showrunner.demo import AuthExpired, DevServerDown, NarrationError, RemoteURLRefused
+from showrunner.recording import runner, voiceover
+from showrunner.recording.demo import AuthExpired, DevServerDown, NarrationError, RemoteURLRefused
 
-DEMOS = Path(__file__).parent / "fixtures" / "demos"
+DEMOS = Path(__file__).parents[1] / "fixtures" / "demos"
 LINE_SECONDS = 1.0
 PAD = 0.25
 

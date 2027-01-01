@@ -6,8 +6,8 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from showrunner import cli, paths
-from showrunner.theme_editor import DEFAULTS, read_variables, serve_editor, set_variable
-from showrunner.themes import Theme, ThemeError, create_theme, find_theme
+from showrunner.themes.editor import DEFAULTS, read_variables, serve_editor, set_variable
+from showrunner.themes.theme import Theme, ThemeError, create_theme, find_theme
 
 
 @pytest.fixture

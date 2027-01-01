@@ -6,10 +6,11 @@ import pytest
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
-from showrunner import cli, paths, runner
-from showrunner.capture import DEFAULT_ACCENT, cursor_script
-from showrunner.overlays import Caption, Card, render_overlays
-from showrunner.themes import Theme, ThemeError, create_theme, find_theme, read_colors
+from showrunner import cli, paths
+from showrunner.recording import runner
+from showrunner.recording.capture import DEFAULT_ACCENT, cursor_script
+from showrunner.video.overlays import Caption, Card, render_overlays
+from showrunner.themes.theme import Theme, ThemeError, create_theme, find_theme, read_colors
 
 
 @pytest.fixture(autouse=True)

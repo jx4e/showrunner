@@ -9,8 +9,10 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import paths, runner, themes, voiceover
-from .demo import AuthExpired, DevServerDown, NarrationError, RemoteURLRefused
+from . import paths
+from .recording import runner, voiceover
+from .recording.demo import AuthExpired, DevServerDown, NarrationError, RemoteURLRefused
+from .themes import theme as themes
 
 KNOWN_ERRORS = (NarrationError, AuthExpired, RemoteURLRefused, DevServerDown,
                 voiceover.MissingSettings, themes.ThemeError)
@@ -115,7 +117,7 @@ def cmd_theme_new(args) -> int:
 
 
 def cmd_theme_preview(args) -> int:
-    from .theme_preview import render_preview
+    from .themes.preview import render_preview
 
     theme = themes.find_theme(args.name)
     print(render_preview(theme, paths.MEDIA_DIR / "themes" / f"{theme.name}.png"))
@@ -126,7 +128,7 @@ def cmd_theme_edit(args) -> int:
     import threading
     import webbrowser
 
-    from .theme_editor import serve_editor
+    from .themes.editor import serve_editor
 
     with serve_editor(themes.find_theme(args.name), args.port) as url:
         print(f"editing at {url} (Ctrl-C to stop)", flush=True)
@@ -231,7 +233,7 @@ def cmd_setup(args) -> int:
 
 
 def cmd_selftest(args) -> int:
-    from .example_server import serve_example_site
+    from .example.server import serve_example_site
 
     out_dir = paths.MEDIA_DIR / "demos" / "selftest"
     with serve_example_site() as url:

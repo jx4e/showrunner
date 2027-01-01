@@ -12,10 +12,10 @@ from pathlib import Path
 
 from playwright.sync_api import Browser, Page
 
-from . import paths
+from .. import paths
 
 DEFAULT = "default"
-BASE_CSS = paths.PACKAGE_DIR / "theme" / "base.css"
+BASE_CSS = Path(__file__).with_name("base.css")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 STARTER = """\

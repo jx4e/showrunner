@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from showrunner import voiceover
+from showrunner.recording import voiceover
 from showrunner.paths import DATA_DIR
-from showrunner.voiceover import PRESETS, Preset
+from showrunner.recording.voiceover import PRESETS, Preset
 
 
 @pytest.fixture(autouse=True)

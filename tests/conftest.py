@@ -1,6 +1,6 @@
 import pytest
 
-from showrunner.example_server import serve_example_site
+from showrunner.example.server import serve_example_site
 
 
 @pytest.fixture(autouse=True)

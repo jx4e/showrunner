@@ -15,7 +15,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from .paths import CACHE_DIR, ENV_FILE
+from ..paths import CACHE_DIR, ENV_FILE
 
 # ~/.showrunner/.env provides ELEVENLABS_API_KEY and SHOWRUNNER_VOICE_ID.
 load_dotenv(ENV_FILE)

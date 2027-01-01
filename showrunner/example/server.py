@@ -6,7 +6,7 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from .paths import EXAMPLE_SITE
+from ..paths import EXAMPLE_SITE
 
 
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):

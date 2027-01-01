@@ -5,9 +5,9 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from .capture import LAUNCH_ARGS, cursor_script
-from .overlays import Caption, Card, render_overlays
-from .themes import BASE_CSS, Theme, read_colors, show
+from ..recording.capture import LAUNCH_ARGS, cursor_script
+from ..video.overlays import Caption, Card, render_overlays
+from .theme import BASE_CSS, Theme, read_colors, show
 
 CAPTION = "This is a caption at its full length, so you can see how two lines sit together."
 
