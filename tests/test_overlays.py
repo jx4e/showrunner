@@ -1,0 +1,83 @@
+import subprocess
+
+import pytest
+from PIL import Image
+from playwright.sync_api import sync_playwright
+
+from showrunner.overlays import (CAPTION_CHARS, Caption, Card, caption_cues, render_overlays,
+                                 split_caption)
+from showrunner.render import Overlay, View, Zoom, mux
+
+
+def test_split_caption_keeps_words_and_balances():
+    text = "This sentence is a little too long to fit in one caption, so it is split up evenly here."
+    chunks = split_caption(text)
+    assert " ".join(chunks) == text
+    assert len(chunks) == 2 and all(len(c) <= CAPTION_CHARS for c in chunks)
+    assert min(map(len, chunks)) > 25
+    assert split_caption("Short.") == ["Short."]
+    assert split_caption("") == []
+
+
+def test_caption_cues_cover_the_line():
+    cues = caption_cues([("a", "word " * 40), ("unspoken", "x")], {"a": (2.0, 10.0)})
+    assert cues[0].start == 2.0 and cues[-1].end == pytest.approx(12.0)
+    assert all(x.end == y.start for x, y in zip(cues, cues[1:]))
+
+
+def frame(video, at, dest):
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", str(at), "-i", str(video),
+                    "-frames:v", "1", str(dest)], check=True)
+    return Image.open(dest).convert("RGB")
+
+
+def near(pixel, colour):
+    return all(abs(a - b) < 40 for a, b in zip(pixel, colour))
+
+
+@pytest.fixture
+def video(tmp_path):
+    """Four seconds: blue, with a red top-left quarter."""
+    path = tmp_path / "raw.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+                    "color=blue:s=3840x2160:r=30:d=4,drawbox=w=1920:h=1080:c=red:t=fill",
+                    "-pix_fmt", "yuv420p", str(path)], check=True)
+    return path
+
+
+RED, BLUE, GREEN = (255, 0, 0), (0, 0, 255), (0, 255, 0)
+
+
+def test_zoom_moves_in_and_out_on_time(video, tmp_path):
+    out = mux(video, [], tmp_path / "out.mp4", trim_start=1.0, zooms=[
+        Zoom(1.5, 0.3, View(0, 0, 960)), Zoom(3.0, 0.3, View())])
+    corner = (1900, 1060)
+    at = lambda t: frame(out, t, tmp_path / "f.png").getpixel(corner)  # noqa: E731
+    assert near(at(0.3), BLUE)
+    assert near(at(1.2), RED)
+    assert near(at(2.6), BLUE)
+
+
+def test_overlay_shown_only_in_its_window(video, tmp_path):
+    png = tmp_path / "o.png"
+    Image.new("RGBA", (400, 100), (*GREEN, 255)).save(png)
+    out = mux(video, [], tmp_path / "out.mp4", trim_start=1.0,
+              overlays=[Overlay(png, 2.0, 3.0, bottom=50)])
+    at = lambda t, y=980: frame(out, t, tmp_path / "f.png").getpixel((960, y))  # noqa: E731
+    assert not near(at(0.8), GREEN)
+    assert near(at(1.5), GREEN)
+    assert not near(at(1.5, 1060), GREEN)
+    assert not near(at(2.2), GREEN)
+
+
+def test_render_overlays_escapes_text_and_holds_closing_card(tmp_path):
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        opening, closing, caption = render_overlays(
+            browser, tmp_path, [Card("<b>Hi</b> & co", "", 0, 1), Card("Bye", "", 8, 9.95)],
+            [Caption("<img> tags", 2, 3)], video_end=10)
+        browser.close()
+    assert Image.open(opening.path).size == (1920, 1080)
+    assert opening.fade_out > 0
+    assert closing.end == 10 and closing.fade_out == 0
+    assert Image.open(caption.path).getpixel((0, 0))[3] == 0  # transparent rounded corner

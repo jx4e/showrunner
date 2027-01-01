@@ -5,6 +5,7 @@ Narrated product demos of a web app, recorded by Claude Code.
 You ask Claude for a demo, for example "record a demo of this branch's changes for the PR". Claude explores your locally running app and writes a short demo script: narration lines plus the browser actions that go with each one. Showrunner then replays that script in headless Chromium with a visible cursor, voices the lines with ElevenLabs, and saves an mp4 with the narration in sync.
 
 - **Free iteration.** Dry runs record the browser with silent, estimated timing and no ElevenLabs calls. Real audio is generated only once the dry run looks right, and it's cached, so re-recording after a UI change costs nothing.
+- **Made to be watched.** Smooth zooms that stay sharp, title cards, and captions so it works on mute.
 - **Self-checking.** `showrunner check` reports duration, size, whether audio is present and any narration gaps, and builds a contact sheet that Claude reads before reporting back.
 - **Safe by default.** Recording targets localhost only. Before the first demo of a repo, the skill checks whether your local app touches a shared database or real services.
 
@@ -75,8 +76,10 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
 A demo defines:
 - `NARRATION`: a list of `(key, text)` pairs;
 - `run(demo)`;
-- `DEMO`: `base_url`, `voice` (`"pr"` or `"client"`), and optionally `auth`, `signed_in_selector` and `allow_remote`;
+- `DEMO`: `base_url`, `voice` (`"pr"` or `"client"`), and optionally `auth`, `signed_in_selector`, `allow_remote` and `captions` (on by default; `False` turns them off);
 - optionally, `setup(demo)` and `teardown(demo)`.
+
+Inside `run`, `demo.zoom(locator)` and `demo.zoom_out()` move the camera, and `demo.title("Heading", "Subtitle")` shows a full-screen card.
 
 See [`showrunner/skill/example_demo.py`](showrunner/skill/example_demo.py), and [`showrunner/skill/SKILL.md`](showrunner/skill/SKILL.md) for the full rules.
 

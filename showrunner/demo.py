@@ -12,9 +12,13 @@ from pathlib import Path
 from playwright.sync_api import Locator, Page
 
 from .capture import Capture
-from .render import Cue
+from .overlays import FADE, Card
+from .render import Cue, View, Zoom
 
 DEFAULT_PAD = 0.25
+WIDTH, HEIGHT = 1920, 1080
+AUTO_ZOOM_MAX = 2.0  # capture is 2x, so this is the sharpest full zoom
+ZOOM_MARGIN = 60
 
 
 class NarrationError(Exception):
@@ -43,17 +47,20 @@ class Demo:
         self.page = page
         self.base_url = base_url
         self.timeline: list[Cue] = []
+        self.zooms: list[Zoom] = []
+        self.cards: list[Card] = []
+        self.spoken: dict[str, tuple[float, float]] = {}  # key -> (start, duration)
+        self._view = View()
         self.first_cue_at: float | None = None
         self._capture = capture
         self._lines = dict(lines)
-        self._spoken: set[str] = set()
 
     @contextmanager
     def voiceover(self, key: str, pad: float = DEFAULT_PAD) -> Iterator[float]:
         """Start line `key` now, run the block, then wait out the rest of the line + pad."""
         if key not in self._lines:
             raise NarrationError(f"unknown narration key {key!r}")
-        if key in self._spoken:
+        if key in self.spoken:
             raise NarrationError(f"narration key {key!r} spoken twice")
         path, duration = self._lines[key]
         start = self._capture.elapsed()
@@ -61,17 +68,80 @@ class Demo:
             self.first_cue_at = start
         if path is not None:
             self.timeline.append(Cue(path, start))
-        self._spoken.add(key)
+        self.spoken[key] = (start, duration)
         yield duration
         remaining = start + duration + pad - self._capture.elapsed()
         if remaining > 0:
             self.page.wait_for_timeout(remaining * 1000)
+
+    def title(self, heading: str, subtitle: str = "", seconds: float = 2.5,
+              key: str | None = None) -> None:
+        """Cover the app with a title card for `seconds`, or while line `key` is spoken.
+
+        Any zoom is reset behind the card. Call it between voiceover blocks.
+        """
+        start = self._capture.elapsed()
+        if self.first_cue_at is None:
+            self.first_cue_at = start
+        if self._view != View():
+            self._move_view(View(), start + FADE, 0.0)
+        if key is not None:
+            with self.voiceover(key):
+                pass
+        else:
+            self.pause(seconds)
+        self.cards.append(Card(heading, subtitle, start, self._capture.elapsed()))
+
+    def zoom(self, locator: Locator, scale: float | None = None, ms: int = 700) -> None:
+        """Move in on the element and stay there until `zoom_out`, a new `zoom` or a title.
+
+        Without `scale`, fits the element with some margin, up to 2x.
+        """
+        locator.scroll_into_view_if_needed()
+        box = locator.bounding_box()
+        if box is None:
+            return
+        if scale is None:
+            scale = min(AUTO_ZOOM_MAX, WIDTH / (box["width"] + 2 * ZOOM_MARGIN),
+                        HEIGHT / (box["height"] + 2 * ZOOM_MARGIN))
+        self._move_view(self._view_around(box, WIDTH / max(1.0, scale)),
+                        self._capture.elapsed(), ms / 1000)
+        self.page.wait_for_timeout(ms)
+
+    def zoom_out(self, ms: int = 700) -> None:
+        """Return to the full page."""
+        if self._view != View():
+            self._move_view(View(), self._capture.elapsed(), ms / 1000)
+            self.page.wait_for_timeout(ms)
+
+    def _move_view(self, view: View, start: float, duration: float) -> None:
+        self.zooms.append(Zoom(start, duration, view))
+        self._view = view
+
+    @staticmethod
+    def _view_around(box: dict, width: float) -> View:
+        height = width * HEIGHT / WIDTH
+        x = box["x"] + box["width"] / 2 - width / 2
+        y = box["y"] + box["height"] / 2 - height / 2
+        return View(min(max(x, 0.0), WIDTH - width), min(max(y, 0.0), HEIGHT - height), width)
+
+    def _keep_in_view(self, box: dict, ms: int = 500) -> None:
+        """While zoomed in, pan if the element's center would be off camera."""
+        v = self._view
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        if v.x <= x <= v.x + v.width and v.y <= y <= v.y + v.width * HEIGHT / WIDTH:
+            return
+        target = self._view_around(box, v.width)
+        if target != v:
+            self._move_view(target, self._capture.elapsed(), ms / 1000)
+            self.page.wait_for_timeout(ms)
 
     def click(self, locator: Locator, glide_ms: int = 600) -> None:
         """Glide the fake cursor to the element's center, pulse, then click it."""
         locator.scroll_into_view_if_needed()
         box = locator.bounding_box()
         if box is not None:
+            self._keep_in_view(box)
             # evaluate awaits the glide promise while Playwright's loop keeps pumping frames
             self.page.evaluate(
                 "([x, y, ms]) => window.__showrunner.moveTo(x, y, ms)",
@@ -89,6 +159,7 @@ class Demo:
         locator.scroll_into_view_if_needed()
         box = locator.bounding_box()
         if box is not None:
+            self._keep_in_view(box)
             self.page.evaluate("([r, ms]) => window.__showrunner.ring(r, ms)", [box, ms])
         self.page.wait_for_timeout(ms)
 
@@ -100,7 +171,7 @@ class Demo:
         return self._capture.elapsed()
 
     def check_all_spoken(self) -> None:
-        unspoken = [k for k in self._lines if k not in self._spoken]
+        unspoken = [k for k in self._lines if k not in self.spoken]
         if unspoken:
             raise NarrationError(
                 "narration never spoken: " + ", ".join(repr(k) for k in unspoken))

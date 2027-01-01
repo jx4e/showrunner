@@ -1,5 +1,6 @@
-"""Render: mux timed narration cues onto the raw capture."""
+"""Render: apply zooms, overlays and timed narration cues to the raw capture."""
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,7 +14,70 @@ class Cue:
     start: float  # seconds on the capture clock (t=0 is the first frame of raw.mp4)
 
 
-def mux(video: Path, cues: list[Cue], out: Path, trim_start: float = 0.0, fps: int = 30) -> Path:
+@dataclass(frozen=True)
+class View:
+    """The part of the 1920x1080 page that fills the video."""
+    x: float = 0.0
+    y: float = 0.0
+    width: float = 1920.0
+
+
+@dataclass(frozen=True)
+class Zoom:
+    """Glide from the previous view to `view`, starting at `start` on the capture clock."""
+    start: float
+    duration: float
+    view: View
+
+
+@dataclass(frozen=True)
+class Overlay:
+    """A PNG shown from `start` to `end` (capture clock), centred, `bottom` px from the bottom."""
+    path: Path
+    start: float
+    end: float
+    bottom: int = 0
+    fade_in: float = 0.0
+    fade_out: float = 0.0
+
+
+def _zoom_filter(zooms: Sequence[Zoom], trim_start: float, fps: int) -> str:
+    """Each coordinate is its initial value plus one eased step per zoom."""
+    def track(attr: str) -> str:
+        value = getattr(View(), attr)
+        expr = f"{value:.3f}"
+        for z in zooms:
+            target = getattr(z.view, attr)
+            p = f"clip((on/{fps}-({z.start - trim_start:.3f}))/{max(z.duration, 0.001):.3f},0,1)"
+            expr += f"+({target - value:.3f})*{p}*{p}*(3-2*{p})"
+            value = target
+        return expr
+
+    return (f"zoompan=z='1920/({track('width')})':x='({track('x')})*iw/1920'"
+            f":y='({track('y')})*iw/1920':d=1:s=1920x1080:fps={fps}")
+
+
+def _video_graph(zooms: Sequence[Zoom], overlays: Sequence[Overlay], first_input: int,
+                 trim_start: float, fps: int) -> list[str]:
+    """Filter chains from [0:v] to [vout]; overlay PNGs are inputs from `first_input` on."""
+    frame = _zoom_filter(zooms, trim_start, fps) if zooms else "scale=1920:1080"
+    parts = [f"[0:v]fps={fps},{frame}[v0]"]
+    for i, o in enumerate(overlays):
+        start, length = max(0.0, o.start - trim_start), o.end - max(o.start, trim_start)
+        chain = "format=rgba"
+        if o.fade_in and start > 0.05:  # opening the video: no flash of the app first
+            chain += f",fade=t=in:st=0:d={o.fade_in}:alpha=1"
+        if o.fade_out:
+            chain += f",fade=t=out:st={max(0.0, length - o.fade_out):.3f}:d={o.fade_out}:alpha=1"
+        parts.append(f"[{first_input + i}:v]{chain},setpts=PTS+{start:.3f}/TB[o{i}]")
+        parts.append(f"[v{i}][o{i}]overlay=x=(W-w)/2:y=H-h-{o.bottom}:eof_action=pass"
+                     f":enable='gte(t,{start:.3f})*lt(t,{start + length:.3f})'[v{i + 1}]")
+    parts.append(f"[v{len(overlays)}]format=yuv420p[vout]")
+    return parts
+
+
+def mux(video: Path, cues: list[Cue], out: Path, trim_start: float = 0.0, fps: int = 30,
+        zooms: Sequence[Zoom] = (), overlays: Sequence[Overlay] = ()) -> Path:
     """Trim `video` to begin at `trim_start`, lay each cue at `cue.start - trim_start`.
 
     Writes `<out>.part.mp4` then renames, so a failed mux leaves no mp4 behind.
@@ -23,10 +87,13 @@ def mux(video: Path, cues: list[Cue], out: Path, trim_start: float = 0.0, fps: i
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{trim_start:.3f}", "-i", str(video)]
     for cue in cues:
         cmd += ["-i", str(cue.path)]
+    overlays = [o for o in overlays if o.end > max(o.start, trim_start)]
+    for o in overlays:
+        length = o.end - max(o.start, trim_start)
+        cmd += ["-loop", "1", "-framerate", str(fps), "-t", f"{length:.3f}", "-i", str(o.path)]
 
-    vf = f"scale=1920:1080,fps={fps},format=yuv420p"
+    parts = _video_graph(zooms, overlays, 1 + len(cues), trim_start, fps)
     if cues:
-        parts = []
         for i, cue in enumerate(cues, start=1):
             delay = cue.start - trim_start
             if delay < 0:
@@ -35,11 +102,10 @@ def mux(video: Path, cues: list[Cue], out: Path, trim_start: float = 0.0, fps: i
             parts.append(f"[{i}:a]aresample=44100,adelay={ms}|{ms}[a{i}]")
         labels = "".join(f"[a{i}]" for i in range(1, len(cues) + 1))
         parts.append(f"{labels}amix=inputs={len(cues)}:duration=longest:normalize=0,apad[aout]")
-        parts.append(f"[0:v]{vf}[vout]")
         cmd += ["-filter_complex", ";".join(parts), "-map", "[vout]", "-map", "[aout]",
                 "-c:a", "aac", "-b:a", "128k", "-shortest"]
     else:
-        cmd += ["-vf", vf, "-an"]
+        cmd += ["-filter_complex", ";".join(parts), "-map", "[vout]", "-an"]
     cmd += ["-c:v", "libx264", "-crf", CRF, "-preset", PRESET, "-pix_fmt", "yuv420p",
             "-movflags", "+faststart", str(part)]
 

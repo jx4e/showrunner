@@ -12,14 +12,18 @@ from pathlib import Path
 from playwright.sync_api import Browser, BrowserContext, CDPSession, Error, Page
 
 WIDTH, HEIGHT, FPS = 1920, 1080, 30
+ZOOM_SCALE = 2  # record at twice the output size so zoomed-in shots stay sharp
+# device_scale_factor alone still yields 1x screencast frames; Chromium needs this flag too
+LAUNCH_ARGS = [f"--force-device-scale-factor={ZOOM_SCALE}"]
 CURSOR_JS = Path(__file__).with_name("cursor.js")
 
 
 class Capture:
-    def __init__(self, context: BrowserContext, page: Page, out_dir: Path):
+    def __init__(self, context: BrowserContext, page: Page, out_dir: Path, scale: int = 1):
         self._context = context
         self._page = page
         self._out_dir = out_dir
+        self._size = (WIDTH * scale, HEIGHT * scale)
         self._frames_dir = out_dir / "frames"
         self._frames_dir.mkdir(parents=True, exist_ok=True)
         self._timestamps: list[float] = []
@@ -28,21 +32,23 @@ class Capture:
         self._a0 = time.monotonic()  # anchor: immediately before startScreencast
         self._cdp.send("Page.startScreencast", {
             "format": "jpeg", "quality": 90,
-            "maxWidth": WIDTH, "maxHeight": HEIGHT, "everyNthFrame": 1,
+            "maxWidth": self._size[0], "maxHeight": self._size[1], "everyNthFrame": 1,
         })
 
     @classmethod
     def new_context(cls, browser: Browser, out_dir: Path, storage_state: Path | None,
-                    base_url: str | None = None) -> tuple["Capture", BrowserContext, Page]:
+                    base_url: str | None = None,
+                    scale: int = 1) -> tuple["Capture", BrowserContext, Page]:
+        """`scale` > 1 needs a browser launched with LAUNCH_ARGS."""
         context = browser.new_context(
             viewport={"width": WIDTH, "height": HEIGHT},
-            device_scale_factor=1,
+            device_scale_factor=scale,
             storage_state=str(storage_state) if storage_state else None,
             base_url=base_url,
         )
         context.add_init_script(path=CURSOR_JS)  # before the page exists: every nav gets it
         page = context.new_page()
-        return cls(context, page, Path(out_dir)), context, page
+        return cls(context, page, Path(out_dir), scale), context, page
 
     def _on_frame(self, params: dict) -> None:
         index = len(self._timestamps)
@@ -83,8 +89,8 @@ class Capture:
         subprocess.run(
             ["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
              "-t", f"{end - f0:.3f}",
-             "-vf", f"scale={WIDTH}:{HEIGHT}:flags=lanczos,fps={FPS}",
-             "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", str(out)],
+             "-vf", f"scale={self._size[0]}:{self._size[1]}:flags=lanczos,fps={FPS}",
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", str(out)],
             check=True)
         shutil.rmtree(self._frames_dir)
         return out

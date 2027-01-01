@@ -47,6 +47,7 @@ DEMO = {
     "auth": "myapp",                  # optional: saved profile from `showrunner login`
     "signed_in_selector": "nav [data-testid=avatar]",  # set it whenever auth is set
     "voice": "pr",                    # "pr" for PRs, "client" for client demos
+    # "captions": False,              # on by default, made from NARRATION
     # "allow_remote": True,           # only for non-localhost, with user approval
 }
 
@@ -55,14 +56,18 @@ def setup(demo):                      # optional, off-camera: seed/reset data, n
 
 def run(demo):
     page = demo.page                  # raw Playwright Page for anything else
+    demo.title("Bulk export", "50 clients, one file")      # opening card
     with demo.voiceover("intro"):
         demo.highlight(page.get_by_role("table"))
     with demo.voiceover("select"):
+        demo.zoom(page.get_by_role("table"))               # move in on what matters
         demo.click(page.get_by_role("checkbox").nth(0))
         demo.click(page.get_by_role("checkbox").nth(1))
     with demo.voiceover("export"):
+        demo.zoom_out()
         demo.click(page.get_by_role("button", name="Export"))
         demo.highlight(page.get_by_text("Export ready"))
+    demo.title("One click, one CSV")                       # closing card
 
 def teardown(demo):                   # optional; runs even after a failure
     ...
@@ -74,9 +79,33 @@ clicks), `type(locator, text, delay_ms=60)` (click, then human-speed typing),
 `highlight(locator, ms=1500)` (ring around the element), `pause(seconds)`.
 `page.goto("/path")` is relative to `base_url`.
 
+Visual helpers:
+
+- `zoom(locator, scale=None, ms=700)`: moves in on the element and stays there until
+  `zoom_out(ms=700)`, another `zoom`, or a title. Without `scale` it fits the element, up to 2x;
+  an element that already fills the page barely zooms, so target something smaller.
+  `click`, `type` and `highlight` pan by themselves if their target is off camera. Scrolling
+  doesn't move the camera, so zoom again after you scroll.
+- `title(heading, subtitle="", seconds=2.5, key=None)`: full-screen card. Pass `key` to speak
+  that narration line over the card. Call it in `run`, between `voiceover` blocks, never in `setup`.
+- Captions are added to every line automatically, along the bottom of the video.
+
+## Plan the story first
+
+A demo is not a page tour. Before writing any narration, decide:
+
+1. **Hook:** the problem or the payoff, in one line. "Exporting 50 clients used to mean 50
+   downloads", not "This is the clients page".
+2. **Steps:** the shortest path that proves it, one idea per video. Say why each step matters;
+   the viewer can already see the click.
+3. **Payoff:** the result on screen, then a closing card with the takeaway.
+
+Open with a title card. Zoom in on each important step and back out to change context: two to
+four zooms a minute, not one per click. Use realistic (never real) sample data, not "Test 123".
+
 Rules the runner enforces or the video depends on:
 
-- **The video starts at the first `voiceover` block.** Everything before it
+- **The video starts at the first `voiceover` block or `title` card.** Everything before it
   (`setup`, and any code in `run` before the first block) is trimmed. Put
   navigation and seeding in `setup()` or inside the first block.
 - **Every NARRATION key must be spoken exactly once**, or the run fails.
@@ -132,7 +161,8 @@ Rules the runner enforces or the video depends on:
    (prints the mp4 path), then `showrunner check ~/.showrunner/media/demos/<name>/<name>.dry.mp4`
    and **Read the contact sheet PNG** (its path is the last line `check` prints). Dry runs are silent with estimated
    timing (`audio: none` is expected). Look for: blank/loading frames, wrong page,
-   cursor not where the narration says, things off-screen.
+   cursor not where the narration says, things off-screen, zooms that crop what matters,
+   captions covering what the line is about.
 7. **Real audio, once** (spends credits; only after the dry run looks right).
    Check budget first if the demo is long or credits may be low (below). Then
    `showrunner record <name>` - it prints the

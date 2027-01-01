@@ -19,10 +19,13 @@ def setup(demo):
 
 
 def run(demo):
+    demo.title("A tiny counter", "Click, count, and say who you are")
     with demo.voiceover("intro"):
         demo.highlight(demo.page.locator("h2"))
     with demo.voiceover("count"):
+        demo.zoom(demo.page.locator("#inc"))
         demo.click(demo.page.locator("#inc"))
         demo.click(demo.page.locator("#inc"))
     with demo.voiceover("name"):
         demo.type(demo.page.locator("#name"), "Ada")
+    demo.title("That's it", "Your demo goes here")

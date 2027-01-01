@@ -28,8 +28,9 @@ from playwright.sync_api import Page, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from . import voiceover
-from .capture import Capture
+from .capture import LAUNCH_ARGS, ZOOM_SCALE, Capture
 from .demo import AuthExpired, Demo, DevServerDown, NarrationError, RemoteURLRefused
+from .overlays import caption_cues, render_overlays
 from .paths import AUTH_DIR
 from .render import mux
 
@@ -60,6 +61,9 @@ def load_demo(path: Path) -> ModuleType:
     if voice not in voiceover.PRESETS:
         raise ValueError(f"{path.name}: voice must be one of {sorted(voiceover.PRESETS)}, "
                          f"got {voice!r}")
+
+    if not isinstance(demo.get("captions", True), bool):
+        raise ValueError(f"{path.name}: DEMO['captions'] must be True or False")
 
     seen: set[str] = set()
     for entry in module.NARRATION:
@@ -210,10 +214,10 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool) -> Path
     work.mkdir(parents=True)
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=True)
+            browser = pw.chromium.launch(headless=True, args=LAUNCH_ARGS)
             try:
                 capture, context, page = Capture.new_context(
-                    browser, work, storage_state, base_url=base_url)
+                    browser, work, storage_state, base_url=base_url, scale=ZOOM_SCALE)
                 if auth:
                     _install_auth_check(page, auth, base_url, cfg.get("signed_in_selector"))
                 refused = [] if allow_remote else _install_remote_guard(context, page)
@@ -234,12 +238,16 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool) -> Path
                     _call_quietly(context.close, "closing the browser context")
                     raise
                 raw = capture.finish(end=end)
+                captions = (caption_cues(module.NARRATION, demo.spoken)
+                            if cfg.get("captions", True) else [])
+                overlays = render_overlays(browser, work, demo.cards, captions, end)
             except BaseException:
                 _call_quietly(browser.close, "closing the browser")
                 raise
             browser.close()
         out = out_dir / f"{name}{'.dry' if dry_run else ''}.mp4"
-        return mux(raw, demo.timeline, out, trim_start=demo.first_cue_at or 0.0)
+        return mux(raw, demo.timeline, out, trim_start=demo.first_cue_at or 0.0,
+                   zooms=demo.zooms, overlays=overlays)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

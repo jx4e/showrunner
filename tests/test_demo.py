@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from showrunner.demo import Demo, NarrationError
-from showrunner.render import Cue
+from showrunner.render import Cue, View
 
 
 class FakeCapture:
@@ -104,3 +104,44 @@ def test_pause_uses_page_wait():
     demo = make_demo()
     demo.pause(0.1)
     assert demo.page.waits == [100]
+
+
+class FakeLocator:
+    def __init__(self, x, y, width, height):
+        self.box = {"x": x, "y": y, "width": width, "height": height}
+
+    def scroll_into_view_if_needed(self):
+        pass
+
+    def bounding_box(self):
+        return self.box
+
+
+def test_zoom_centres_and_stays_on_the_page():
+    demo = make_demo()
+    demo.zoom(FakeLocator(900, 500, 120, 80), ms=1)
+    assert demo.zooms[-1].view == View(480, 270, 960)  # capped at 2x
+    demo.zoom(FakeLocator(0, 0, 50, 50), ms=1)
+    assert demo.zooms[-1].view == View(0, 0, 960)
+    demo.zoom(FakeLocator(0, 0, 1920, 1080), ms=1)
+    assert demo.zooms[-1].view == View()
+
+
+def test_off_camera_target_pans_but_visible_one_does_not():
+    demo = make_demo()
+    demo.zoom(FakeLocator(0, 0, 50, 50), ms=1)
+    demo._keep_in_view(FakeLocator(100, 100, 50, 50).box, ms=1)
+    assert len(demo.zooms) == 1
+    demo._keep_in_view(FakeLocator(1800, 1000, 50, 50).box, ms=1)
+    assert demo.zooms[-1].view == View(960, 540, 960)
+
+
+def test_title_starts_video_resets_zoom_and_can_speak():
+    demo = make_demo()
+    demo.title("Hi", seconds=0.05)
+    assert demo.first_cue_at == demo.cards[0].start
+    demo.zoom(FakeLocator(0, 0, 50, 50), ms=1)
+    demo.title("Bye", key="a")
+    assert demo.zooms[-1].view == View()
+    assert "a" in demo.spoken
+    assert demo.cards[1].end - demo.cards[1].start >= 1.0
