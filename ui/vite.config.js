@@ -7,6 +7,7 @@ export default defineConfig({
   build: {
     outDir: '../showrunner/ui',
     emptyOutDir: true,
+    license: { fileName: 'licenses/bundled.md' },  // packages that ship no license text have theirs in public/
     chunkSizeWarningLimit: 2000,  // served from localhost
     rollupOptions: { output: {
       inlineDynamicImports: true,
