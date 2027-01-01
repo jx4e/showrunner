@@ -1,0 +1,103 @@
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Heading } from '@astryxdesign/core/Heading';
+import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+
+import { CONTROLS } from './controls';
+import { PART_IDS, PARTS, type SampleId, type Setting } from './parts';
+import type { Session } from './session';
+
+function Control({ session, setting }: { session: Session; setting: Setting }) {
+  const { selected, preview, config } = session;
+  const fixed = preview.overridden(selected, setting);
+  const Kind = CONTROLS[setting.kind];
+  return <div className="control">
+    <div className="row">
+      <Text weight="medium">{setting.label}</Text>
+      {!session.isDefault(setting.name) && <Button size="sm" variant="ghost" label={`Reset ${setting.label}`}
+        onClick={() => session.edit(setting.name, config.defaults[setting.name]!)}>Reset</Button>}
+    </div>
+    <Kind setting={setting} value={preview.read(selected, setting)} isDisabled={fixed}
+      onChange={(value) => session.edit(setting.name, value)} hasFont={(font) => preview.hasFont(font)} />
+    {fixed && <Text color="secondary" size="sm">Set by a rule in Advanced, so it can't be changed here.</Text>}
+  </div>;
+}
+
+function Sample({ session, id }: { session: Session; id: SampleId }) {
+  const props = { label: 'Sample text', description: 'Only for this preview. Each video has its own text.',
+    value: session.samples[id], onChange: (text: string) => session.setSample(id, text) };
+  return id === 'caption' ? <TextArea {...props} rows={3} htmlMaxLength={session.config.captionChars} /> : <TextInput {...props} />;
+}
+
+function Simple({ session }: { session: Session }) {
+  const { selected } = session, part = PARTS[selected];
+  return <>
+    <nav className="parts" aria-label="Parts">
+      {PART_IDS.map((id) => <Button key={id} size="sm" label={PARTS[id].label} aria-pressed={id === selected}
+        variant={id === selected ? 'primary' : 'secondary'} onClick={() => session.select(id)} />)}
+    </nav>
+    <div>
+      <Heading level={2}>{part.label}</Heading>
+      {part.hint && <Text as="p" color="secondary" size="sm">{part.hint}</Text>}
+    </div>
+    <div className="controls" key={selected}>
+      {selected in session.samples && <Sample session={session} id={selected as SampleId} />}
+      {session.loaded && part.settings.map((s) => <Control key={s.name} session={session} setting={s} />)}
+    </div>
+  </>;
+}
+
+function Advanced({ session }: { session: Session }) {
+  return <>
+    <Text as="p" className="path" color="secondary" size="sm">{session.config.path}</Text>
+    <div className="css">
+      <TextArea label="Theme CSS" value={session.css} hasSpellCheck={false} onChange={(css) => session.editCss(css)} />
+    </div>
+  </>;
+}
+
+function Stage({ session }: { session: Session }) {
+  const stage = useRef<HTMLElement>(null);
+  const [scale, setScale] = useState(0.1);
+  useLayoutEffect(() => {
+    const el = stage.current!;
+    const observer = new ResizeObserver(() =>
+      setScale(Math.max(0.1, Math.min((el.clientWidth - 40) / 1920, (el.clientHeight - 40) / 2160))));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return <main className="stage" ref={stage}>
+    <div style={{ width: 1920 * scale, height: 2160 * scale }}>
+      <iframe title="Theme preview. Click a part to edit it." src="/frame" ref={session.preview.attach}
+        onLoad={session.frameLoaded} style={{ transform: `scale(${scale})` }} />
+    </div>
+  </main>;
+}
+
+export function ThemeEditor({ session }: { session: Session }) {
+  useSyncExternalStore(session.subscribe, session.snapshot);
+  const { advanced, status, missing } = session;
+  return <div className={advanced ? 'editor advanced' : 'editor'}>
+    <aside className="panel">
+      <div>
+        <header className="row">
+          <Heading level={1}>{session.config.name}</Heading>
+          <Button size="sm" label="Undo" isDisabled={!session.canUndo} onClick={session.undo} />
+        </header>
+        <div role="status" data-testid="status"><Text size="sm" color="secondary">{status.bad ? '' : status.text}</Text></div>
+      </div>
+      {status.bad && <Banner status="error" title={status.text} />}
+      {missing.length > 0 && <Banner status="error" title={`Not found in the theme's folder: ${missing.join(', ')}`}
+        description="Recording will fail until this is fixed." />}
+      {advanced ? <Advanced session={session} /> : <Simple session={session} />}
+      <footer>
+        <Button label={advanced ? 'Back to simple editing' : 'Advanced'} aria-expanded={advanced}
+          onClick={() => session.setAdvanced(!advanced)} />
+      </footer>
+    </aside>
+    <Stage session={session} />
+  </div>;
+}

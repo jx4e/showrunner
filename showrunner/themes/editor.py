@@ -1,9 +1,10 @@
 """`showrunner theme edit`: a local page to click parts of a theme and change them live.
 
+This is the server; the page is the React app in ui/, built into showrunner/ui/.
+
 theme.css stays the source of truth. The page polls for changes made in a text editor, and
 its own controls rewrite only the value of a variable, leaving the rest of the file alone.
 """
-import html
 import json
 import re
 import tempfile
@@ -18,6 +19,7 @@ from urllib.parse import unquote, urlsplit
 
 from playwright.sync_api import sync_playwright
 
+from ..paths import UI_DIR
 from ..recording.capture import LAUNCH_ARGS, cursor_script
 from ..video.overlays import CAPTION_BOTTOM, CAPTION_CHARS, CAPTION_MARGIN
 from .theme import BASE_CSS, DEFAULT, Theme, ThemeError, read_colors
@@ -169,13 +171,9 @@ class _Editor:
                 self.last_edit = (None, 0.0)
             return self._state() | {"stale": True}
 
-    def page(self) -> str:
-        config = json.dumps({"defaults": DEFAULTS, "captionChars": CAPTION_CHARS,
-                             "samples": SAMPLES})
-        return (BASE_CSS.with_name("editor.html").read_text()
-                .replace("__NAME__", html.escape(self.name))
-                .replace("__PATH__", html.escape(str(self.css)))
-                .replace("__CONFIG__", config.replace("<", "\\u003c")))
+    def config(self) -> dict:
+        return {"name": self.name, "path": str(self.css), "defaults": DEFAULTS,
+                "captionChars": CAPTION_CHARS, "samples": SAMPLES}
 
     def frame(self) -> str:
         """The preview: the same markup and CSS as a recording, over a sample app."""
@@ -241,8 +239,10 @@ class _Handler(SimpleHTTPRequestHandler):
         if not self._allowed():
             return
         path = unquote(urlsplit(self.path).path)
-        if path == "/":
-            self._send(self.editor.page(), "text/html; charset=utf-8")
+        if path == "/" or path.startswith("/assets/"):
+            self._file(UI_DIR, path[1:] or "index.html")
+        elif path == "/config":
+            self._json(self.editor.config)
         elif path == "/frame":
             self._send(self.editor.frame(), "text/html; charset=utf-8")
         elif path == "/base.css":
@@ -250,24 +250,27 @@ class _Handler(SimpleHTTPRequestHandler):
         elif path == "/state":
             self._json(self.editor.state)
         elif re.match(r"/v/\w+/", path):
-            self._theme_file(path.split("/", 3)[3])
+            # served under a changing /v/<version>/ so that fonts and images reload too
+            name = path.split("/", 3)[3]
+            if not self._file(self.editor.folder, name):
+                self.editor.missing.add(name)
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
 
     do_HEAD = do_GET
 
-    def _theme_file(self, name: str) -> None:
-        """Served under a changing /v/<version>/ so that fonts and images reload too."""
+    def _file(self, folder: Path, name: str) -> bool:
+        """Send a file from inside `folder`, or a 404 and return False."""
         try:
-            file = (self.editor.folder / name).resolve()
-            data = file.read_bytes() if file.is_relative_to(self.editor.folder) else None
+            file = (folder / name).resolve()
+            data = file.read_bytes() if file.is_relative_to(folder) else None
         except (OSError, ValueError):
             data = None
         if data is None:
-            self.editor.missing.add(name)
             self.send_error(HTTPStatus.NOT_FOUND)
-        else:
-            self._send(data, self.guess_type(str(file)))
+            return False
+        self._send(data, self.guess_type(str(file)))
+        return True
 
     def do_POST(self):
         if not self._allowed():

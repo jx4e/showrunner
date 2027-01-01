@@ -1,0 +1,73 @@
+/** The parts of a video that can be clicked and edited, and the settings each one has. */
+export type Kind = 'font' | 'size' | 'weight' | 'color' | 'align' | 'background';
+
+export interface Setting {
+  name: string;  // the CSS variable it writes
+  label: string;
+  kind: Kind;
+  /** The computed style to read, if not the kind's usual one. */
+  prop?: 'borderTopLeftRadius';
+  min?: number;
+  max?: number;
+}
+
+export interface Part {
+  label: string;
+  hint?: string;
+  /** The element whose look the controls show. Without one, the variable itself is read. */
+  el?: string;
+  settings: Setting[];
+}
+
+export type PartId = 'all' | 'card' | 'heading' | 'subtitle' | 'caption' | 'ring' | 'click';
+export type SampleId = 'heading' | 'subtitle' | 'caption';
+
+const text = (part: SampleId, min: number, max: number): Setting[] => [
+  { name: `--${part}-font`, label: 'Font', kind: 'font' },
+  { name: `--${part}-size`, label: 'Size', kind: 'size', min, max },
+  { name: `--${part}-weight`, label: 'Weight', kind: 'weight' },
+  { name: `--${part}-color`, label: 'Text color', kind: 'color' },
+];
+
+export const PARTS: Record<PartId, Part> = {
+  all: {
+    label: 'Everything',
+    hint: 'Click any part of the preview to edit just that part. These apply wherever a part has no setting of its own.',
+    settings: [
+      { name: '--font', label: 'Font', kind: 'font' },
+      { name: '--text', label: 'Text color', kind: 'color' },
+      { name: '--accent', label: 'Highlight and click color', kind: 'color' },
+    ],
+  },
+  card: {
+    label: 'Title card',
+    el: '.card',
+    settings: [
+      { name: '--card-background', label: 'Background', kind: 'background' },
+      { name: '--card-align', label: 'Alignment', kind: 'align' },
+    ],
+  },
+  heading: { label: 'Heading', el: '#heading', settings: text('heading', 40, 200) },
+  subtitle: { label: 'Subtitle', el: '#subtitle', settings: text('subtitle', 20, 100) },
+  caption: {
+    label: 'Caption',
+    el: '#caption',
+    settings: [
+      ...text('caption', 24, 64),
+      { name: '--caption-background', label: 'Background', kind: 'background' },
+      { name: '--caption-radius', label: 'Corner rounding', kind: 'size', prop: 'borderTopLeftRadius', min: 0, max: 40 },
+    ],
+  },
+  ring: {
+    label: 'Highlight',
+    hint: 'Drawn around whatever the video points out.',
+    settings: [{ name: '--ring-color', label: 'Color', kind: 'color' }],
+  },
+  click: {
+    label: 'Click',
+    hint: 'Pulses under the cursor on each click.',
+    settings: [{ name: '--click-color', label: 'Color', kind: 'color' }],
+  },
+};
+
+export const PART_IDS = Object.keys(PARTS) as PartId[];

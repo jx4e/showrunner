@@ -107,10 +107,20 @@ The ring and pulse only take their colors from the theme (`--accent`, or `--ring
 | `recording/` | runs a demo in the browser, captures it and generates the narration |
 | `video/` | builds the mp4: zooms, title cards, captions, audio; also the `check` script |
 | `themes/` | theme loading and the live editor |
+| `ui/` | the built editor page; don't edit it, see below |
 | `example/` | the sample site used by `selftest` and the tests |
 | `skill/` | the Claude Code skill and its example demo |
 
 `tests/` has the same layout.
+
+The editor page is a React app using [Astryx](https://astryx.atmeta.com), in `ui/` at the top of the repo. You only need Node to change it:
+
+```
+cd ui
+npm install
+npm run watch    # rebuilds showrunner/ui/ as you edit; reload the page to see it
+npm run build    # type-checks and builds; commit showrunner/ui/ too
+```
 
 ```
 git clone https://github.com/jx4e/showrunner && cd showrunner
