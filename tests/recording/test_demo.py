@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from showrunner.recording.demo import Demo, NarrationError
-from showrunner.video.render import Cue, View
+from showrunner.video.render import View
 
 
 class FakeCapture:
@@ -49,15 +49,15 @@ def test_key_spoken_twice_raises():
             pass
 
 
-def test_voiceover_appends_cue_and_waits_out_line():
+def test_voiceover_records_start_and_waits_out_line():
     demo = make_demo()
     t0 = demo._capture.elapsed()
     with demo.voiceover("a", pad=0.25) as dur:
         assert dur == 1.0
     t1 = demo._capture.elapsed()
-    assert demo.timeline == [Cue(Path("a.mp3"), demo.timeline[0].start)]
-    assert demo.first_cue_at == demo.timeline[0].start
-    assert demo.timeline[0].start >= t0
+    start, duration = demo.spoken["a"]
+    assert duration == 1.0
+    assert demo.first_cue_at == start >= t0
     assert 1.2 <= t1 - t0 < 1.5
     # waits go through the page, never time.sleep
     assert demo.page.waits
@@ -69,18 +69,17 @@ def test_long_block_does_not_overlap():
         demo.page.wait_for_timeout(2000)
     with demo.voiceover("b"):
         pass
-    a, b = demo.timeline
-    assert b.start >= a.start + 2.0
+    a, b = demo.spoken["a"][0], demo.spoken["b"][0]
+    assert b >= a + 2.0
     # no extra wait after an overrunning block: B starts promptly
-    assert b.start < a.start + 2.2
+    assert b < a + 2.2
 
 
-def test_dry_run_line_records_start_without_cue():
+def test_dry_run_line_is_timed():
     demo = make_demo({"a": (None, 1.0)})
     with demo.voiceover("a", pad=0):
         pass
-    assert demo.timeline == []
-    assert demo.first_cue_at is not None
+    assert demo.spoken["a"] == (demo.first_cue_at, 1.0)
 
 
 def test_check_all_spoken_lists_unspoken():

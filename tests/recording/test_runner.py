@@ -69,7 +69,7 @@ def test_record_ok_demo_produces_mp4(tmp_path, env):
     assert (tmp_path / "teardown.marker").exists()
     assert len(env) == 2
     # intermediate files are cleaned up; no stale error files
-    assert sorted(p.name for p in out_dir.iterdir()) == ["ok_demo.mp4"]
+    assert sorted(p.name for p in out_dir.iterdir()) == ["ok_demo.mp4", "recording"]
 
 
 def test_unspoken_key_fails_record(tmp_path):

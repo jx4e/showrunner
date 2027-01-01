@@ -9,7 +9,8 @@ leaves a misleading mp4 behind:
 3. resolve ALL narration audio (synthesize, or estimate in dry run) before the
    screencast starts - a blocking network call during capture freezes frames;
 4. launch Chromium, capture into out_dir/_work, run setup/run/check_all_spoken
-   (teardown always), then mux into out_dir/<name>[.dry].mp4.
+   (teardown always), then build out_dir/<name>[.dry].mp4 from the recording;
+5. keep the recording (see saved.py), replacing the last one only now that all went well.
 """
 import importlib.util
 import os
@@ -29,9 +30,8 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from ..paths import AUTH_DIR
 from ..themes.theme import find_theme, read_colors
-from ..video.overlays import caption_cues, render_overlays
-from ..video.render import mux
-from . import voiceover
+from ..video.compose import compose
+from . import saved, voiceover
 from .capture import LAUNCH_ARGS, ZOOM_SCALE, Capture
 from .demo import AuthExpired, Demo, DevServerDown, NarrationError, RemoteURLRefused
 
@@ -245,16 +245,24 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool) -> Path
                     _call_quietly(context.close, "closing the browser context")
                     raise
                 raw = capture.finish(end=end)
-                captions = (caption_cues(module.NARRATION, demo.spoken)
-                            if cfg.get("captions", True) else [])
-                overlays = render_overlays(browser, work, demo.cards, captions, end, theme)
+                recording = saved.Recording(
+                    raw=raw, trim_start=demo.first_cue_at or 0.0, end=end,
+                    lines=[saved.Line(key, text, *demo.spoken[key], audio=lines[key][0])
+                           for key, text in module.NARRATION],
+                    cards=demo.cards, zooms=demo.zooms, captions=cfg.get("captions", True),
+                    theme=theme.name, colors=colors)
+                out = compose(browser, work, recording, theme,
+                              out_dir / f"{name}{'.dry' if dry_run else ''}.mp4")
             except BaseException:
                 _call_quietly(browser.close, "closing the browser")
                 raise
             browser.close()
-        out = out_dir / f"{name}{'.dry' if dry_run else ''}.mp4"
-        return mux(raw, demo.timeline, out, trim_start=demo.first_cue_at or 0.0,
-                   zooms=demo.zooms, overlays=overlays)
+        try:
+            saved.save(recording, saved.folder_for(out_dir, dry_run))
+        except OSError as e:  # the video itself is fine
+            print(f"showrunner: couldn't keep the recording, so any kept one is from an "
+                  f"earlier run: {e}", file=sys.stderr)
+        return out
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

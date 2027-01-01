@@ -1,0 +1,99 @@
+"""The kept recording: the raw video and everything needed to build the mp4 from it again.
+
+It lives beside the mp4, in `recording/` (or `recording.dry/` for dry runs). Only the latest
+of each is kept, and a run that fails leaves the last good one alone.
+"""
+import json
+import shutil
+from dataclasses import asdict, dataclass, field, replace
+from pathlib import Path
+
+from ..video.overlays import Card
+from ..video.render import View, Zoom
+
+FORMAT = 1  # raise when an older showrunner's recordings can no longer be read
+RAW = "raw.mp4"
+DATA = "recording.json"
+
+
+class RecordingError(Exception):
+    """There is no kept recording, or this version can't read it."""
+
+
+@dataclass(frozen=True)
+class Line:
+    """A narration line as it was spoken. Times are seconds on the capture clock."""
+    key: str
+    text: str
+    start: float
+    duration: float
+    audio: Path | None = None  # None in a dry run
+
+
+@dataclass(frozen=True)
+class Recording:
+    raw: Path
+    trim_start: float  # where the finished video begins
+    end: float
+    lines: list[Line]  # in NARRATION order
+    cards: list[Card] = field(default_factory=list)
+    zooms: list[Zoom] = field(default_factory=list)
+    captions: bool = True
+    theme: str = "default"
+    colors: tuple[str, str] = ("", "")  # ring and click pulse: already part of the footage
+
+
+def folder_for(out_dir: Path, dry_run: bool) -> Path:
+    return out_dir / ("recording.dry" if dry_run else "recording")
+
+
+def save(recording: Recording, folder: Path) -> Recording:
+    """Move the raw video and copy the audio into `folder`, replacing what was there."""
+    part, old = folder.with_name(folder.name + ".part"), folder.with_name(folder.name + ".old")
+    for leftover in (part, old):
+        shutil.rmtree(leftover, ignore_errors=True)
+    part.mkdir(parents=True)
+    try:
+        lines = []
+        for i, line in enumerate(recording.lines):
+            audio = None
+            if line.audio is not None:  # a copy: the audio cache may be cleared
+                audio = Path(f"line{i:02d}{line.audio.suffix}")
+                shutil.copyfile(line.audio, part / audio)
+            lines.append(replace(line, audio=audio))
+        data = asdict(replace(recording, raw=Path(RAW), lines=lines))
+        (part / DATA).write_text(json.dumps({"format": FORMAT, **data}, indent=2, default=str),
+                                 encoding="utf-8")
+        shutil.move(recording.raw, part / RAW)
+        if folder.exists():
+            folder.rename(old)
+        part.rename(folder)
+    except BaseException:
+        if old.exists() and not folder.exists():
+            old.rename(folder)
+        shutil.rmtree(part, ignore_errors=True)
+        raise
+    shutil.rmtree(old, ignore_errors=True)
+    return load(folder)
+
+
+def load(folder: Path) -> Recording:
+    try:
+        data = json.loads((folder / DATA).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise RecordingError(f"no kept recording in {folder}; record the demo first") from None
+    found = data.pop("format", None)
+    if found != FORMAT:
+        raise RecordingError(f"{folder} was made by a different version of showrunner "
+                             f"(format {found}, expected {FORMAT}); record the demo again")
+    recording = Recording(
+        raw=folder / data.pop("raw"),
+        lines=[Line(**{**x, "audio": folder / x["audio"] if x["audio"] else None})
+               for x in data.pop("lines")],
+        cards=[Card(**x) for x in data.pop("cards")],
+        zooms=[Zoom(**{**x, "view": View(**x["view"])}) for x in data.pop("zooms")],
+        colors=tuple(data.pop("colors")), **data)
+    for file in (recording.raw, *(x.audio for x in recording.lines if x.audio)):
+        if not file.is_file():
+            raise RecordingError(f"{file} is missing; record the demo again")
+    return recording

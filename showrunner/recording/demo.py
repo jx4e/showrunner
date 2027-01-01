@@ -13,7 +13,7 @@ from playwright.sync_api import Locator, Page
 
 from .capture import Capture
 from ..video.overlays import FADE, Card
-from ..video.render import Cue, View, Zoom
+from ..video.render import View, Zoom
 
 DEFAULT_PAD = 0.25
 WIDTH, HEIGHT = 1920, 1080
@@ -42,11 +42,10 @@ class Demo:
                  lines: dict[str, tuple[Path | None, float]], base_url: str):
         """`lines` maps each narration key to its pre-resolved (audio path, duration).
 
-        A path of None means dry run: the block is timed but no audio cue is laid.
+        A path of None means dry run: the block is timed but the video is silent.
         """
         self.page = page
         self.base_url = base_url
-        self.timeline: list[Cue] = []
         self.zooms: list[Zoom] = []
         self.cards: list[Card] = []
         self.spoken: dict[str, tuple[float, float]] = {}  # key -> (start, duration)
@@ -62,12 +61,10 @@ class Demo:
             raise NarrationError(f"unknown narration key {key!r}")
         if key in self.spoken:
             raise NarrationError(f"narration key {key!r} spoken twice")
-        path, duration = self._lines[key]
+        _, duration = self._lines[key]
         start = self._capture.elapsed()
         if self.first_cue_at is None:
             self.first_cue_at = start
-        if path is not None:
-            self.timeline.append(Cue(path, start))
         self.spoken[key] = (start, duration)
         yield duration
         remaining = start + duration + pad - self._capture.elapsed()

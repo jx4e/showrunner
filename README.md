@@ -57,6 +57,7 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
 | `themes/<name>/theme.css` | themes, with their fonts and images beside them |
 | `env-checks/<repo>.md` | the skill's environment safety notes for each app |
 | `media/demos/<name>/` | videos (`<name>.mp4`, dry runs `<name>.dry.mp4`; `error.txt`/`error.png` on failure) |
+| `media/demos/<name>/recording/` | the latest raw recording and its timings (`recording.dry/` for dry runs), kept so videos can be changed without recording again. About 1 MB a minute for a simple app, 100 MB or more with constant movement. Safe to delete |
 | `media/voiceovers/` | cached audio; delete it and every line is billed again |
 | `media/themes/` | pictures from `theme edit --png` |
 | `media/snapshots/` | screenshots from `snapshot` |
