@@ -3,6 +3,7 @@
 theme.css stays the source of truth. The page polls for changes made in a text editor, and
 its own controls rewrite only the value of a variable, leaving the rest of the file alone.
 """
+import hashlib
 import json
 import re
 import tempfile
@@ -80,6 +81,11 @@ TITLE = find_component("title")
 DEFAULTS = read_variables(BASE_CSS.read_text())
 
 
+def _digest(data: bytes) -> str:
+    """Unlike hash(), the same after a restart: an open page carries on with what it knew."""
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
 def folder_version(folder: Path) -> str:
     """Changes when any file in the theme's folder does."""
     stamps = []
@@ -89,7 +95,7 @@ def folder_version(folder: Path) -> str:
         except FileNotFoundError:  # an editor's temporary file
             continue
         stamps.append((str(p), s.st_mtime_ns, s.st_size))
-    return f"{hash(tuple(stamps)):x}"
+    return _digest(repr(stamps).encode())
 
 
 def _caption(caption: str) -> str:
@@ -167,7 +173,8 @@ class Editor:
         if css != self.written:  # undoing past someone else's edit would discard it
             self.history.clear()
         used = unquote(css)
-        return {"version": folder_version(self.folder), "css": css, "undo": bool(self.history),
+        return {"version": folder_version(self.folder), "css": css,
+                "cssVersion": _digest(css.encode("utf-8")), "undo": bool(self.history),
                 "values": DEFAULTS | {
                     k: v for k, v in read_variables(css).items() if k in DEFAULTS},
                 "missing": sorted(f for f in self.missing
@@ -203,13 +210,17 @@ class Editor:
             return self._state() | {"stale": stale}
 
     def save_css(self, css: str, seen: str) -> dict:
-        """Replace the whole file, unless it changed since the page read it."""
+        """Replace the whole file, unless it changed since the page read it: `seen` is the
+        `cssVersion` it got then. Other files in the folder don't matter."""
         with self.lock:
-            if folder_version(self.folder) != seen:
-                return self._state() | {"stale": True, "conflict": True}
             old = self._read()
             css = css.replace("\r\n", "\n")  # textareas use \n
-            self._replace(old, css.replace("\n", "\r\n") if "\r\n" in old else css, "css")
+            if "\r\n" in old:
+                css = css.replace("\n", "\r\n")
+            # already the same: this save arrived before, but its answer didn't
+            if css != old and _digest(old.encode("utf-8")) != seen:
+                return self._state() | {"stale": True, "conflict": True}
+            self._replace(old, css, "css")
             return self._state() | {"stale": True}
 
     def undo(self) -> dict:

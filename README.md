@@ -142,7 +142,7 @@ A theme is a CSS file that restyles title cards, captions, and the color of the 
 You can do all of this in `showrunner app`, under **Themes**, or from the command line:
 
 1. `showrunner theme new acme` creates `~/.showrunner/themes/acme/theme.css`, filled in with the default colors and font.
-2. `showrunner theme edit acme` opens a live preview in your browser. Click a part of it (title card, heading, subtitle, caption, highlight or click) to change just that part. Changes save as you make them. **Advanced** shows the CSS itself. Or ask Claude to match the theme to your site.
+2. `showrunner theme edit acme` opens a live preview in your browser. Click a part of it (title card, heading, subtitle, caption, highlight or click) to change just that part. Changes save as you make them. **Advanced** shows the CSS itself. If the file also changed in your text editor in the meantime, you choose which version to keep. Or ask Claude to match the theme to your site.
 
    Most themes only change the variables at the top of the file; any other CSS for `.card` and `.caption` works too. Put fonts and images in the same folder and use relative URLs.
 3. Use it with `"theme": "acme"` in a video's `DEMO`, or for every video by choosing **Make default** in the app. `SHOWRUNNER_THEME=acme` in `~/.showrunner/.env` does the same, and wins over the app's choice. `"theme": "default"` is the built-in look. To change the theme of a video you've already recorded, run `showrunner render <name> --theme acme`.

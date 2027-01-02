@@ -6,6 +6,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -14,14 +15,15 @@ from playwright.sync_api import expect, sync_playwright
 from showrunner import paths
 from showrunner.app.server import serve_app
 from showrunner.app.theme_library import ThemeLibrary
-from showrunner.themes.editor import read_variables
+from showrunner.components.component import find_component
+from showrunner.themes.editor import SAMPLES, read_variables
 from showrunner.themes.theme import ThemeError, create_theme, find_theme
 
 
 @pytest.fixture(autouse=True)
 def folders(tmp_path, monkeypatch):
     for name in ("DEMOS_DIR", "MEDIA_DIR", "THEMES_DIR"):
-        monkeypatch.setattr(paths, name, tmp_path / name.lower())
+        monkeypatch.setattr(paths, name, tmp_path / name.removesuffix("_DIR").lower())
     return paths.THEMES_DIR
 
 
@@ -224,6 +226,92 @@ def test_a_change_that_cannot_be_saved_is_kept_and_reported(page, url):
     assert variable(css) == "#ff0000"
 
 
+def type_css(page, text):
+    page.get_by_role("button", name="Advanced").click()
+    page.get_by_label("Theme CSS").fill(text)
+
+
+def test_leaving_keeps_css_that_is_refused(page, url):
+    css = create_theme("acme")
+    before, big = css.read_text(), f"/* {'x' * 120_000} */"
+    open_editor(page, url, "acme")
+    type_css(page, big)
+    page.evaluate("location.hash = '#themes'")
+    expect(page.get_by_text("Your last change to acme isn't saved yet")).to_be_visible()
+    page.wait_for_timeout(1200)  # it stays, with the reason, while the page goes on polling
+    expect(page.get_by_text("too big to save: the most is 100 KB")).to_be_visible()
+    page.get_by_role("link", name="Open acme").click()
+    expect(page.get_by_label("Theme CSS")).to_have_value(big)
+    expect(page.locator(".panel").get_by_text("too big to save")).to_be_visible()
+    assert css.read_text() == before
+    page.get_by_label("Theme CSS").fill("/* shorter */")
+    expect(status(page)).to_have_text("Saved")
+    assert css.read_text() == "/* shorter */"
+
+
+def test_leaving_saves_css_when_only_another_file_changed(page, url):
+    css = create_theme("acme")
+    open_editor(page, url, "acme")
+    type_css(page, "/* mine */")
+    css.with_name("logo.svg").write_text("<svg/>")
+    page.evaluate("location.hash = '#themes'")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Themes")
+    page.wait_for_timeout(1000)
+    assert css.read_text() == "/* mine */"
+
+
+@pytest.mark.parametrize("button,kept", [("Save mine", "/* mine */"), ("Undo", "/* theirs */")])
+def test_leaving_during_a_conflict_keeps_both_versions(page, url, button, kept):
+    css = create_theme("acme")
+    open_editor(page, url, "acme")
+    type_css(page, "/* mine */")
+    css.write_text("/* theirs */")
+    page.evaluate("location.hash = '#themes'")
+    expect(page.get_by_text("Your last change to acme isn't saved yet")).to_be_visible()
+    expect(page.get_by_text("theme.css was changed somewhere else")).to_be_visible()
+    page.get_by_role("link", name="Open acme").click()
+    expect(page.get_by_label("Theme CSS")).to_have_value("/* mine */")
+    page.get_by_label("Theme CSS").press("End")
+    page.get_by_label("Theme CSS").press_sequentially(" ")  # typing on must not replace theirs
+    page.wait_for_timeout(1000)
+    assert css.read_text() == "/* theirs */"
+    page.get_by_label("Theme CSS").press("Backspace")
+    page.get_by_role("button", name=button).click()
+    expect(page.locator(".panel").get_by_text("changed somewhere else")).to_have_count(0)
+    expect(page.get_by_label("Theme CSS")).to_have_value(kept)
+    page.wait_for_timeout(600)
+    assert css.read_text() == kept
+
+
+@contextmanager
+def run_app(home, port=0):
+    """The real command, in a process of its own; yields its URL."""
+    app = subprocess.Popen(
+        [sys.executable, "-m", "showrunner.cli", "app", "--no-open", "--port", str(port)],
+        env=os.environ | {"SHOWRUNNER_HOME": str(home), "SHOWRUNNER_THEME": ""},
+        stdout=subprocess.PIPE, text=True, cwd=Path(__file__).parents[2])
+    try:
+        yield app.stdout.readline().split(" at ")[1].split()[0]
+    finally:
+        app.kill()
+        app.communicate()
+
+
+def test_unsaved_css_survives_a_restart_of_the_app(page, folders, tmp_path):
+    css = create_theme("acme")
+    with run_app(tmp_path) as url:
+        open_editor(page, url, "acme")
+    port = url.rstrip("/").rpartition(":")[2]
+    type_css(page, "/* mine */")
+    page.evaluate("location.hash = '#themes'")
+    expect(page.get_by_text("Your last change to acme isn't saved yet")).to_be_visible()
+    expect(page.get_by_text(f"showrunner app --port {port}").first).to_be_visible()
+    with run_app(tmp_path, port):
+        expect(page.get_by_text("isn't saved yet")).to_have_count(0)
+        page.wait_for_timeout(600)
+        assert css.read_text() == "/* mine */"
+
+
 def test_two_tabs_on_different_themes(context, url):
     files = {name: create_theme(name) for name in ("acme", "globex")}
     pages = {name: context.new_page() for name in files}
@@ -303,3 +391,11 @@ def test_theme_edit_command_opens_the_app_on_the_theme(tmp_path):
     missing = subprocess.run([*run, "nope", "--no-open"], env=env, capture_output=True, text=True,
                              cwd=Path(__file__).parents[2])
     assert missing.returncode == 2 and "showrunner theme new nope" in missing.stderr
+
+
+def test_pictures_show_the_same_card_as_a_video(page, url):
+    title = find_component("title")
+    text = {name: SAMPLES[name] for name in title.settings}
+    page.goto(f"{url}theme/default/picture")
+    assert page.locator(".card").evaluate("x => x.outerHTML") == title.fill(page, text).strip()
+    expect(page.locator(".card p")).to_have_css("margin-top", "28px")  # from component.css

@@ -1,7 +1,8 @@
 /** Talking to the app's server. */
 import { useCallback, useEffect, useState } from 'react';
 
-const STOPPED = 'The app has stopped. Run `showrunner app` again to carry on.';
+// on the same port, or this page couldn't find it
+const STOPPED = `The app has stopped. Run \`showrunner app --port ${location.port}\` to carry on.`;
 
 export class RequestError extends Error {
   constructor(message: string, readonly retry: boolean) { super(message); }

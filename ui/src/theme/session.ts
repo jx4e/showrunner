@@ -18,12 +18,15 @@ export interface Config {
 interface FileState {
   version: string;
   css: string;
+  cssVersion: string;  // of theme.css alone
   undo: boolean;
   values: Values;
   missing: string[];
   stale?: boolean;     // the preview must load the CSS again
-  conflict?: boolean;  // someone else changed the file, and theirs was kept
+  conflict?: boolean;  // someone else changed theme.css, so ours was not saved
 }
+
+const CONFLICT = 'theme.css was changed somewhere else while you were editing it here. Save yours over that version, or press Undo to load it.';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -37,6 +40,10 @@ export class Session {
   status = { text: 'Loading', bad: false };
   samples: Record<SampleId, string>;
 
+  refused = '';                              // why the server won't take the unsaved change as it is
+
+  private file: FileState | null = null;     // the server's last answer
+  private cssVersion = '';                   // the theme.css that our text started from
   private saved: Values = {};
   private pending: Values = {};              // edited here, not sent yet
   private pendingCss: string | null = null;
@@ -121,10 +128,26 @@ export class Session {
 
   editCss(css: string) { this.css = this.pendingCss = css; this.queue(400); this.changed(); }
 
+  get conflict() { return this.refused === CONFLICT; }
+
+  /** Save our text over the version that was written somewhere else. */
+  replaceFile = () => { this.cssVersion = this.file!.cssVersion; this.queue(0); this.changed(); };
+
   undo = async () => {
-    while (this.saving || (this.unsaved && !this.failed)) { await this.save(); await sleep(20); }
-    if (this.canUndo) await this.send('undo', { version: this.version });
+    while (this.saving || (this.unsaved && !this.stuck)) { await this.save(); await sleep(20); }
+    if (this.refused) this.discard();
+    else if (this.canUndo) await this.send('undo', { version: this.version });
   };
+
+  private discard() {
+    clearTimeout(this.timer);
+    this.pending = {};
+    this.pendingCss = null;
+    this.refused = '';
+    this.accept(this.file!);
+    this.say('Up to date');
+    this.show();
+  }
 
   undoKey = (e: KeyboardEvent) => {
     if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return;
@@ -135,38 +158,44 @@ export class Session {
 
   // ---- Saving, and following the file
 
-  get stuck() { return this.unsaved && this.failed; }
+  get stuck() { return this.unsaved && (this.failed || this.refused !== ''); }
   private get unsaved() { return this.pendingCss !== null || Object.keys(this.pending).length > 0; }
 
   private queue(ms: number) {
-    this.say('Saving');
+    if (!this.refused) this.say('Saving');  // otherwise keep saying why until it is saved
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => this.save(), ms);
   }
 
   private accept(state: FileState) {
+    this.file = state;
     this.version = state.version;
     this.saved = state.values;
     this.canUndo = state.undo;
     this.missing = state.missing;
-    if (this.pendingCss === null) this.css = state.css.replaceAll('\r\n', '\n');
+    if (this.pendingCss !== null) return;
+    this.css = state.css.replaceAll('\r\n', '\n');
+    this.cssVersion = state.cssVersion;
   }
 
-  private async send(url: string, body: object, restore?: () => void) {
+  private async send(url: string, body: object, restore = () => {}) {
     this.saving = true;
     this.needsPage = !outlivesPage(body);
     this.generation++;
     try {
       const state = await this.request(url, body);
+      if (state.conflict) restore();
+      else if ('css' in body) this.cssVersion = state.cssVersion;  // what is typed since starts from ours
       this.accept(state);
-      if (!this.unsaved) {
-        this.say(state.conflict ? 'The file was changed somewhere else, so that version was loaded' : 'Saved', state.conflict);
-      }
+      this.refused = state.conflict ? CONFLICT : '';
+      if (this.refused) this.say(this.refused, true);
+      else if (!this.unsaved) this.say('Saved');
       if (state.stale) this.preview.reloadCss(state.version, () => this.show());
     } catch (e) {
       if (!(e instanceof RequestError)) throw e;
-      if (e.retry) restore?.();
-      this.failed = true;
+      restore();
+      if (e.retry || !this.unsaved) this.failed = true;
+      else this.refused = e.message;
       this.say(e.message, true);
     } finally {
       this.saving = false;
@@ -178,18 +207,18 @@ export class Session {
     clearTimeout(this.timer);
     if (!this.unsaved) return;
     if (this.saving || this.version === null) { this.timer = window.setTimeout(() => this.save(), 100); return; }
-    const { version } = this;
+    const { version, cssVersion } = this;
     if (this.pendingCss !== null) {
       const css = this.pendingCss;
       this.pendingCss = null;
-      await this.send('save', { css, version }, () => { this.pendingCss ??= css; });
+      await this.send('save', { css, version: cssVersion }, () => { this.pendingCss ??= css; });
     } else {
       const values = this.pending;
       this.pending = {};
       this.saved = { ...this.saved, ...values };  // keep showing them until the answer arrives
       await this.send('save', { values, version }, () => { this.pending = { ...values, ...this.pending }; });
     }
-    if (this.unsaved && !this.failed) this.queue(100);
+    if (this.unsaved && !this.stuck) this.queue(100);
   }
 
   private async poll() {
@@ -203,12 +232,13 @@ export class Session {
         if (this.saving || generation !== this.generation) continue;  // a save has overtaken this answer
         const first = this.version === null, changed = state.version !== this.version;
         const recovered = this.failed, missing = this.missing.join();
-        if (changed && !first) this.pendingCss = null;  // the file wins, as it does on the server
         this.accept(state);
         this.failed = false;
         if (first) this.say('Up to date');
-        else if (changed) { this.say('Updated from the file'); this.preview.reloadCss(state.version, () => this.show()); }
-        else if (recovered && !this.unsaved) this.say('Up to date');
+        else if (changed) {
+          if (!this.unsaved) this.say('Updated from the file');
+          this.preview.reloadCss(state.version, () => this.show());
+        } else if (recovered && !this.unsaved) this.say('Up to date');
         if (recovered && this.unsaved) this.queue(100);
         if (first || changed || recovered || missing !== this.missing.join()) this.show();
       } catch (e) {

@@ -101,7 +101,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def body(self) -> dict:
         size = int(self.headers.get("Content-Length", 0))
-        if not 0 < size <= MAX_BODY:
+        if size > MAX_BODY:
+            raise ValueError(f"too big to save: the most is {MAX_BODY // 1000} KB")
+        if size <= 0:
             raise ValueError("bad request size")
         return json.loads(self.rfile.read(size))
 

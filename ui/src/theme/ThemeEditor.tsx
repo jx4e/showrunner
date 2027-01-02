@@ -87,11 +87,12 @@ export function ThemeEditor({ session }: { session: Session }) {
       <div>
         <header className="row">
           <Heading level={1}>{session.config.name}</Heading>
-          <Button size="sm" label="Undo" isDisabled={!session.canUndo} onClick={session.undo} />
+          <Button size="sm" label="Undo" isDisabled={!session.canUndo && !session.refused} onClick={session.undo} />
         </header>
         <div role="status" data-testid="status"><Text size="sm" color="secondary">{status.bad ? '' : status.text}</Text></div>
       </div>
-      {status.bad && <Banner status="error" title={status.text} />}
+      {status.bad && <Banner status="error" title={status.text}
+        endContent={session.conflict && <Button size="sm" label="Save mine" onClick={session.replaceFile} />} />}
       {missing.length > 0 && <Banner status="error" title={`Not found in the theme's folder: ${missing.join(', ')}`}
         description="Recording will fail until this is fixed." />}
       {advanced ? <Advanced session={session} /> : <Simple session={session} />}
