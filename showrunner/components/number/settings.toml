@@ -1,0 +1,10 @@
+[value]
+type = "text"
+
+[label]
+type = "text"
+default = ""
+
+[count]
+type = "true or false"
+default = false

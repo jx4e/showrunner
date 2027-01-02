@@ -1,0 +1,21 @@
+/* Kept clear of two lines of caption along the bottom, and still in the middle. */
+.card.number { padding-block: calc(100px + 2.7 * var(--caption-size)); }
+.number { overflow-wrap: break-word; }
+.number .value {
+  width: 100%; container-type: inline-size; white-space: nowrap;
+  font-family: var(--heading-font); font-weight: var(--heading-weight); color: var(--heading-color);
+}
+/* A long value is made smaller to stay on one line. */
+.number .shown {
+  display: inline-block; vertical-align: top; line-height: 1.3;
+  font-size: min(2.5 * var(--heading-size), 340px, 100cqi / var(--ems));
+  animation: number .4s ease-out both;
+}
+.number .counting { height: 1.3em; clip-path: inset(0 -1em); text-align: right; }
+.number b { display: inline-block; width: 1ch; text-align: center; font-weight: inherit; }
+.number p {
+  font-family: var(--subtitle-font); font-size: var(--subtitle-size); font-weight: var(--subtitle-weight);
+  color: var(--subtitle-color); line-height: 1.3; margin: 0;
+}
+@keyframes number { from { opacity: 0; transform: translateY(16px); } }
+@keyframes count { to { transform: translateY(calc(-100% * 36 / 37)); } }

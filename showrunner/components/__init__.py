@@ -9,6 +9,8 @@
   Object.entries(data) gives a chart's bars in the order they were written.
   Give the slide's outermost element id="o", and class="card" to get the theme's background
   and alignment.
+  Mark an element data-fits if its text might be too much for the slide. Text in it that goes
+  outside the padding of id="o", once everything has appeared, stops the video with an error.
 - component.css: loaded after themes/base.css and before the theme, so use the theme's
   variables, and themes can restyle it.
 

@@ -90,11 +90,34 @@ Visual helpers:
 - `title(heading, subtitle="", seconds=2.5, key=None)`: full-screen card. Pass `key` to speak
   that narration line over the card. Call it in `run`, between `voiceover` blocks, never in `setup`.
 - `slide(component, seconds=2.5, key=None, steps=(), **settings)`: the general form of `title`, which is
-  `slide("title", heading=..., subtitle=...)`. `"title"` is the only component so far. A slide that
-  builds up in steps spreads them over its line by itself. Set times only when one has to match a
-  word: `steps=[None, None, 4]` puts the third 4 s after the slide starts and spreads the rest.
+  `slide("title", heading=..., subtitle=...)`. Like a title, call it between `voiceover` blocks. The others:
+  - `slide("bullets", key="problem", heading="By hand", items=["One download per client", "Rename every file"])`:
+    the items appear one at a time over the line. `heading` is optional.
+  - `slide("number", key="result", value="$1,234.50", label="saved a month", count=True)`: one large
+    number. `value` is text and is shown exactly as written. `count=True` counts up to it from 0 if it is one number, with or without
+    text around it (`"-12%"`, `"50x"`); others, such as `"3 in 4"`, just appear. `label` is optional.
+
+  A slide that builds up in steps spreads them over its line by itself. Set times only when one has to match a
+  word: `steps=[None, None, 4]` puts the third 4 s after the slide starts and spreads the rest, and
+  `steps=[1.5]` holds a number back until 1.5 s.
   Real lines differ in length from a dry run's, so a time near the end can stop the real run.
 - Captions are added to every line automatically, along the bottom of the video.
+
+## When to use a slide
+
+The demo is about the app, so stay on it for anything it can show: a click that works beats a
+bullet saying that it works. Use a slide only for what the app can't show:
+
+- the problem, before the fix: `bullets`, or a title if one line says it;
+- the result as a number: `number`. Count up for an amount that grew or was saved, not for a year or a version;
+- a recap of a demo with several parts: `bullets`.
+
+Besides the opening and closing cards, one or two slides are enough, and a short demo needs none.
+Use two to four bullets of up to about six words, in the order the line says them. They are the
+key words, not the narration again. Speak a line over each slide (`key=`) so it isn't silent.
+
+**Never invent or estimate a number.** Use only one that the user gave you or that the app shows, written the
+same way. If you don't have one, leave the slide out, or ask.
 
 ## Themes
 
@@ -268,6 +291,7 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | `no slide component ...` / `slide has no setting ...` / `slide needs ...` / `... must be text` | A `demo.slide` or `demo.title` call is wrong: the message names the valid choices |
 | `skipped an edit in ...` | The narration line, slide or zoom it names isn't in this recording, or the time is too late or under a slide, or a step is past its slide's end. Run `showrunner timeline <name>` and fix or remove the edit |
 | `... .edits.json: ...` and nothing was made | A mistake in the edits file: the message names the entry and what is allowed |
+| `slide N of the video (...): its text doesn't fit on the slide` | Too many or too long bullets, or a long label, for this theme. Cut words first, or split the slide in two |
 | `... slide: step N is set to ...` / `steps is a list of N ...` / `steps: number N ...` | The `steps` of that `demo.slide` are past its end, more than it has, or out of order. Fix or leave out the time; the rest are spread |
 | `no theme ...` / `theme ... couldn't load` | Wrong theme name, or `theme.css` points at a font or image that isn't in its folder |
 | Long silence in the final | A slow step without narration over it; extend the line covering it |
