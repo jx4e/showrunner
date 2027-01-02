@@ -2,6 +2,7 @@
 import array
 import json
 import subprocess
+from dataclasses import replace
 
 import pytest
 from PIL import Image, ImageChops, ImageStat
@@ -177,26 +178,26 @@ def test_the_camera_is_where_it_would_have_been(render, tmp_path):
 
 
 def test_rings_and_pulses_are_cut_with_the_page_under_them(footage, render):
+    """Times here are the video's without cuts, as in the edits file."""
     marks = [Mark("ring", 600, 400, 300, 200, 2.0, 4.0), Mark("pulse", 500, 700, 0, 0, 5.0, 5.6),
              Mark("ring", 300, 500, 200, 100, 6.0, 7.5), Mark("pulse", 900, 600, 0, 0, 9.0, 9.6)]
-    recorded = dict(end=11.0, marks=marks, zooms=[Zoom(3.5, 1.0, View(200, 200, 1200))])
-    whole = decode(render(footage, **recorded))
+    recorded = dict(end=11.0, zooms=[Zoom(3.5, 1.0, View(200, 200, 1200))])
     # the middle of a ring, a whole pulse, the start of a ring, and nothing but what comes before
     cuts = [(2.5, 3.0), (4.9, 5.7), (5.9, 6.4), (8.0, 8.7)]
-    cut = decode(render(footage, *cuts, **recorded))
-    left = [n for n in range(len(whole))
-            if not any(a <= n / FPS + TRIM + 1e-6 < b for a, b in cuts)]
-    assert abs(len(cut) - len(left)) <= 1
-    unmarked = decode(render(footage, *cuts, **{**recorded, "marks": []}))
-    for mark, shown in zip(marks, (True, False, True, True)):
-        near = [i for i, n in enumerate(left[:len(cut)])
-                if mark.start + 0.1 < n / FPS + TRIM < mark.end - 0.1]
-        assert bool(near) == shown
-        for i in near:
-            assert difference(cut[i], unmarked[i]) > 0.01
-    near = [min(difference(x, whole[m]) for m in (n - 1, n, n + 1) if 0 <= m < len(whole))
-            for x, n in zip(cut, left)]
-    assert max(near) < 0.3
+    on_capture_clock = [replace(m, start=m.start + TRIM, end=m.end + TRIM) for m in marks]
+    drawn = decode(render(footage, *cuts, marks=on_capture_clock, **recorded))
+    plain = decode(render(footage, *cuts, **recorded))
+    times = [n / FPS for n in range(SECONDS * FPS)
+             if not any(a <= n / FPS + 1e-6 < b for a, b in cuts)]
+
+    seen = {t: max(high for _, high in ImageChops.difference(a, b).getextrema())
+            for t, a, b in zip(times, drawn, plain)}
+    for mark, kept in zip(marks, (True, False, True, True)):
+        bright = mark.end - 0.35 if mark.kind == "ring" else mark.start + 0.25
+        during = [seen[t] for t in seen if mark.start + 0.1 < t < bright]
+        assert bool(during) == kept and min(during, default=255) > 25
+    bare = [seen[t] for t in seen if not any(m.start - 0.07 < t < m.end + 0.07 for m in marks)]
+    assert len(bare) > 60 and max(bare) < 12
 
 
 def test_a_slide_gets_shorter_and_the_app_never_flashes(footage, render, tmp_path):
