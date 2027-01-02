@@ -1,7 +1,8 @@
 """Themes: one CSS file, with any fonts and images beside it, that restyles the overlays.
 
 All of them are drawn after recording, so a recorded demo can change its theme: title cards and
-captions by video/overlays.py, the highlight ring and click pulse by video/marks.py.
+captions by video/overlays.py, callouts by video/callouts.py, the highlight ring and click pulse
+by video/marks.py.
 """
 import html
 import json
@@ -33,7 +34,8 @@ STARTER = """\
 /* To set one component apart, add any of these to the block above:
      --card-align (left, center, right)   --caption-radius   --ring-color   --click-color
      --chart-color (the bars or line of a chart)
-     --heading-, --subtitle- or --caption- followed by font, size, weight or color
+     --callout-background   --callout-radius   --callout-arrow (and its border's color)
+     --heading-, --subtitle-, --caption- or --callout- followed by font, size, weight or color
 
    For a logo on title cards, add these:
      --logo: url("logo.svg");   --logo-size: 120px;   (its height)
@@ -42,6 +44,7 @@ STARTER = """\
    Anything else is plain CSS. The markup is:
      <div class="card"><h1>Heading</h1><p>Subtitle</p></div>      (1920x1080)
      <div class="caption">One or two lines of narration</div>
+     <div class="callout">One click</div>
 
 .caption {{ border-radius: 0; }}
 
@@ -172,7 +175,8 @@ def read_colors(browser: Browser, work: Path, theme: Theme) -> tuple[str, str]:
         page = context.new_page()
         title = find_component("title")
         card = title.fill(page, {"heading": "A", "subtitle": "A"})
-        show(page, work, theme, f"{card}<div class=caption>A</div>", title.css)
+        show(page, work, theme, f"{card}<div class=caption>A</div><div class=callout>A</div>",
+             title.css)
 
         def color(name: str) -> str:
             value = page.evaluate("n => getComputedStyle(document.documentElement)"

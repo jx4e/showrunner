@@ -6,6 +6,7 @@ import pytest
 from showrunner.recording import pacing
 from showrunner.recording.pacing import pace
 from showrunner.recording.saved import Line, Recording
+from showrunner.video.callouts import Callout
 from showrunner.video.clock import FPS, Clock
 from showrunner.video.marks import Mark
 from showrunner.video.overlays import Slide
@@ -49,6 +50,11 @@ def test_a_shorter_line_loses_its_pause(paced):
 ])
 def test_a_movement_in_the_pause_is_kept(paced, changes):
     assert paced(1.5, **changes).shortened == spans((3.5, 3.9), (4.6, 6.0))
+
+
+def test_a_callout_in_the_pause_can_still_be_read(paced):
+    callout = Callout("One click", 0, 0, 10, 10, 4.0, 6.25)
+    assert paced(1.5, callouts=[callout]).shortened == spans((3.5, 3.9), (5.1, 6.0))
 
 
 def test_a_pause_in_which_something_always_moves_is_kept(paced):

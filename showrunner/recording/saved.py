@@ -2,13 +2,14 @@
 
 It lives beside the mp4, in `recording/` (or `recording.dry/` for dry runs). Only the latest
 of each is kept, and a run that fails leaves the last good one alone, unless all that failed was
-drawing a slide.
+drawing a slide or a callout.
 """
 import json
 import shutil
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
+from ..video.callouts import Callout
 from ..video.marks import Mark
 from ..video.overlays import Slide
 from ..video.render import View, Zoom
@@ -43,6 +44,7 @@ class Recording:
     captions: bool = True
     theme: str = "default"
     marks: list[Mark] = field(default_factory=list)  # highlight rings and click pulses
+    callouts: list[Callout] = field(default_factory=list)
     # An older showrunner filmed the ring and pulse with the app and kept no marks. These are
     # their colors in its footage, or "" if it has none, as in every recording made since.
     colors: tuple[str, str] = ("", "")
@@ -103,6 +105,7 @@ def load(folder: Path) -> Recording:
         slides=[Slide(**x) for x in data.pop("slides")],
         zooms=[Zoom(**{**x, "view": View(**x["view"])}) for x in data.pop("zooms")],
         marks=[Mark(**x) for x in data.pop("marks", [])],
+        callouts=[Callout(**x) for x in data.pop("callouts", [])],
         colors=tuple(data.pop("colors")), voice=tuple(data.pop("voice", ("", ""))), **data)
     for file in (recording.raw, *(x.audio for x in recording.lines if x.audio)):
         if not file.is_file():

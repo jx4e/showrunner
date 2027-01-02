@@ -7,6 +7,8 @@ Playwright's event loop and freeze frames in the video.
 """
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
+from math import inf
 from pathlib import Path
 
 from playwright.sync_api import Locator, Page
@@ -14,6 +16,7 @@ from playwright.sync_api import Locator, Page
 from .capture import Capture
 from ..components.component import Component, ComponentError, find_component
 from ..components.steps import check_set_times, fit
+from ..video.callouts import Callout, CalloutError, check_text
 from ..video.marks import Mark
 from ..video.overlays import FADE, Slide
 from ..video.render import HEIGHT, WIDTH, View, Zoom
@@ -53,6 +56,8 @@ class Demo:
         self.slides: list[Slide] = []
         self.spoken: dict[str, tuple[float, float]] = {}  # key -> (start, duration)
         self.marks: list[Mark] = []  # drawn when the video is built, so a theme can restyle them
+        self._callouts: list[Callout] = []
+        self._speaking = False
         self._view = View()
         self.first_cue_at: float | None = None
         self._capture = capture
@@ -68,10 +73,17 @@ class Demo:
         if self.first_cue_at is None:
             self.first_cue_at = start
         self.spoken[key] = (start, duration)
-        yield duration
+        self._speaking = True
+        try:
+            yield duration
+        finally:
+            self._speaking = False
         remaining = start + duration + pad - self._capture.elapsed()
         if remaining > 0:
             self.page.wait_for_timeout(remaining * 1000)
+        end = self._capture.elapsed()
+        self._callouts = [replace(x, end=min(x.end, end)) if x.end == inf else x
+                          for x in self._callouts]
 
     def _duration(self, key: str) -> float:
         if key not in self._lines:
@@ -204,6 +216,37 @@ class Demo:
         self.page.wait_for_timeout(ms)
         self.marks.append(Mark("ring", box["x"], box["y"], box["width"], box["height"],
                                start, min([end, *self._capture.new_page_times[opened:]])))
+
+    def callout(self, locator: Locator, text: str, seconds: float | None = None) -> None:
+        """Point at the element with a short label, until the voiceover block ends.
+
+        Unlike `highlight` it doesn't wait: the line goes on about the element, often with a zoom
+        or a click, and the label stays with it meanwhile. With `seconds` it lasts that long
+        instead, which it needs outside a voiceover block. It ends early if the page is left or a
+        slide covers it, and points at where the element was when this was called.
+        """
+        check_text(text)
+        if seconds is not None and not seconds > 0:
+            raise CalloutError(f"callout {text!r}: seconds must be more than 0, got {seconds!r}")
+        if seconds is None and not self._speaking:
+            raise CalloutError(f"callout {text!r} is outside a voiceover block, so it has no end; "
+                               "move it into one, or give it seconds=")
+        locator.scroll_into_view_if_needed()
+        box = locator.bounding_box()
+        if box is None:
+            raise CalloutError(f"callout {text!r}: what it points at isn't visible; "
+                               "wait for it, or point at something else")
+        self._keep_in_view(box)
+        start = self._capture.elapsed()
+        self._callouts.append(Callout(text, box["x"], box["y"], box["width"], box["height"],
+                                      start, inf if seconds is None else start + seconds))
+
+    @property
+    def callouts(self) -> list[Callout]:
+        """Each ends by the time its page was replaced, or a slide had faded in over it."""
+        stops = [*self._capture.new_page_times, *(x.start + FADE for x in self.slides)]
+        return [replace(c, end=min([c.end, *(x for x in stops if x > c.start)]))
+                for c in self._callouts]
 
     def pause(self, seconds: float) -> None:
         self.page.wait_for_timeout(seconds * 1000)

@@ -71,11 +71,12 @@ def settle(page: Page, selector: str = "*") -> None:
 
 
 def film(page: Page, seconds: float, out: Path,
-         size: tuple[int, int] = (WIDTH, HEIGHT), detail: int = 1) -> Path:
+         size: tuple[int, int] = (WIDTH, HEIGHT), detail: int = 1, draw: str = SEEK) -> Path:
     """Save what a `stopped_page` shows, from its start, as a lossless video with transparency.
 
     `size` is how much of the page to film, from its top left corner, and `detail` how many pixels
-    to draw for each of the page's, across and down.
+    to draw for each of the page's, across and down. `draw` is called as SEEK is, for a page that
+    moves more than its animations.
 
     The video ends at the last change, however long `seconds` is; render.mux holds that frame.
     A full-screen 10 s animation takes about 25 s and 200 MB. Of the lossless formats with
@@ -93,7 +94,7 @@ def film(page: Page, seconds: float, out: Path,
 
     # Recording launches Chromium at 2x, which the page can't see: read it off a PNG's header.
     # Chromium may also draw its first frame very slightly differently, so throw one away.
-    page.evaluate(SEEK, 0)
+    page.evaluate(draw, 0)
     scale = detail * size[0] / int.from_bytes(shoot(1.0)[16:20], "big")
     shoot(scale)
 
@@ -105,7 +106,7 @@ def film(page: Page, seconds: float, out: Path,
         assert ffmpeg.stdin is not None
         shown, png, repeats = None, b"", 0
         for i in range(max(1, math.ceil(seconds * FPS))):
-            state = page.evaluate(SEEK, i * 1000 / FPS)
+            state = page.evaluate(draw, i * 1000 / FPS)
             if state == shown:
                 repeats += 1
                 continue

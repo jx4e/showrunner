@@ -13,6 +13,7 @@ from showrunner.recording.capture import LAUNCH_ARGS
 from showrunner.recording.saved import Line, Recording, RecordingError
 from showrunner.themes.theme import Theme
 from showrunner.video.compose import compose
+from showrunner.video.callouts import Callout
 from showrunner.video.marks import Mark
 from showrunner.video.overlays import Slide
 from showrunner.video.render import View, Zoom
@@ -25,7 +26,8 @@ def make(tmp_path, content=b"video", **changes):
     values = dict(raw=raw, trim_start=0.5, end=9.0, colors=("red", "blue"), theme="acme",
                   lines=[Line("a", "Café “one”", 1.0, 2.0, audio), Line("b", "Two", 3.0, 1.0)],
                   slides=[Slide("title", {"heading": "Hi", "subtitle": "there"}, 0.5, 1.0)], zooms=[Zoom(1.0, 0.7, View(1, 2, 960))],
-                  marks=[Mark("ring", 1.5, 2, 30, 40, 1.0, 2.5)])
+                  marks=[Mark("ring", 1.5, 2, 30, 40, 1.0, 2.5)],
+                  callouts=[Callout("One “click”", 1.5, 2, 30, 40, 1.0, 2.5)])
     return Recording(**{**values, **changes})
 
 
@@ -37,7 +39,7 @@ def test_round_trip_is_self_contained(tmp_path):
     assert not recording.raw.exists() and kept.raw.read_bytes() == b"video"
     assert kept.lines[0].audio.parent == folder and kept.lines[0].audio.read_bytes() == b"audio"
     assert (kept.slides, kept.zooms, kept.colors) == (recording.slides, recording.zooms, recording.colors)
-    assert kept.marks == recording.marks
+    assert kept.marks == recording.marks and kept.callouts == recording.callouts
     assert kept.lines[0].text == "Café “one”" and kept.lines[1] == recording.lines[1]
 
 
@@ -50,6 +52,15 @@ def test_recording_with_the_ring_in_its_footage_has_no_marks_to_draw(tmp_path):
     (folder / saved.DATA).write_text(json.dumps(data))
     old = saved.load(folder)
     assert old.marks == [] and old.colors == ("red", "blue")
+
+
+def test_recording_made_before_there_were_callouts_still_loads(tmp_path):
+    folder = tmp_path / "recording"
+    kept = saved.save(make(tmp_path, callouts=[]), folder)
+    data = json.loads((folder / saved.DATA).read_text())
+    assert data.pop("callouts") == []
+    (folder / saved.DATA).write_text(json.dumps(data))
+    assert saved.load(folder) == kept
 
 
 def test_save_replaces_the_last_one_only_if_it_works(tmp_path):
@@ -158,6 +169,28 @@ def run(demo):
         "component": "bullets", "settings": {"items": ["One", "Two"]}}}}))
     assert cli.main(["render", str(script), "--dry-run"]) == 0
     assert (out / "full.dry.mp4").exists()
+
+
+def test_a_callout_without_room_needs_only_an_edit_and_a_render(tmp_path, site_url, monkeypatch,
+                                                                 capsys):
+    monkeypatch.setattr(paths, "MEDIA_DIR", tmp_path / "media")
+    script, out = tmp_path / "big.py", tmp_path / "media" / "demos" / "big"
+    script.write_text(f"""
+NARRATION = []
+DEMO = {{"base_url": {site_url!r}}}
+def run(demo):
+    demo.page.goto("/index.html")
+    demo.first_cue_at = demo.capture_elapsed()
+    demo.callout(demo.page.locator("html"), "All of it", seconds=1)
+    demo.pause(1)
+""")
+    assert cli.main(["record", str(script), "--dry-run"]) == 2
+    err = capsys.readouterr().err
+    assert "no room" in err and "kept the recording" in err and "Traceback" not in err
+    script.with_name("big.edits.json").write_text(
+        json.dumps({"callouts": {"(start)/callout1": {"remove": True}}}))
+    assert cli.main(["render", str(script), "--dry-run"]) == 0
+    assert (out / "big.dry.mp4").exists()
 
 
 def test_video_is_still_made_when_the_recording_cannot_be_kept(demo, tmp_path, monkeypatch, capsys):

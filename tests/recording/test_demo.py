@@ -5,12 +5,15 @@ import pytest
 
 from showrunner.components.component import ComponentError
 from showrunner.recording.demo import Demo, NarrationError
+from showrunner.video.callouts import CalloutError
+from showrunner.video.overlays import FADE
 from showrunner.video.render import View
 
 
 class FakeCapture:
     def __init__(self):
         self._t0 = time.monotonic()
+        self.new_page_times = []
 
     def elapsed(self):
         return time.monotonic() - self._t0
@@ -169,3 +172,49 @@ def test_bad_slide_fails_at_the_call():
         with pytest.raises(ComponentError):
             call()
     assert demo.slides == [] and demo.first_cue_at is None and demo.page.waits == []
+
+
+def test_callout_lets_the_demo_go_on_and_lasts_until_the_line_ends():
+    demo, button = make_demo(), FakeLocator(900, 500, 120, 80)
+    with demo.voiceover("a", pad=0.1):
+        before = demo._capture.elapsed()
+        demo.callout(button, "One click")
+        demo.callout(button, "Briefly", seconds=0.3)
+        assert demo._capture.elapsed() - before < 0.1
+        demo.zoom(button, ms=1)
+    until_end, brief = demo.callouts
+    assert (until_end.text, until_end.x, until_end.width) == ("One click", 900, 120)
+    assert until_end.end == pytest.approx(demo.spoken["a"][0] + 1.1, abs=0.1)
+    assert brief.end - brief.start == pytest.approx(0.3)
+
+
+def test_callout_ends_when_its_page_is_left_or_a_slide_has_covered_it():
+    demo, button = make_demo(), FakeLocator(900, 500, 120, 80)
+    demo._capture.new_page_times.append(demo._capture.elapsed())  # the page it is on
+    demo.callout(button, "Left", seconds=60)
+    demo.pause(0.05)
+    left = demo._capture.elapsed()
+    demo._capture.new_page_times.append(left)
+    demo.pause(0.01)
+    demo.callout(button, "Covered", seconds=60)
+    demo.title("Hi", seconds=0.5)
+    assert [x.end for x in demo.callouts] == [left, demo.slides[0].start + FADE]
+
+
+def test_bad_callout_fails_at_the_call():
+    demo, button = make_demo(), FakeLocator(900, 500, 120, 80)
+    with pytest.raises(CalloutError, match="give it seconds="):
+        demo.callout(button, "No end")
+    with demo.voiceover("a", pad=0):
+        pass
+    with pytest.raises(CalloutError, match="give it seconds="):
+        demo.callout(button, "The line is over")
+    with pytest.raises(CalloutError, match="at most 60"):
+        demo.callout(button, "x" * 61, seconds=1)
+    for seconds in (0, -2):
+        with pytest.raises(CalloutError, match="'Never': seconds must be more than 0"):
+            demo.callout(button, "Never", seconds=seconds)
+    button.box = None
+    with pytest.raises(CalloutError, match="isn't visible"):
+        demo.callout(button, "Hidden", seconds=1)
+    assert demo.callouts == []

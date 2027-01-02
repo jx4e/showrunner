@@ -16,12 +16,14 @@ from .recording.demo import AuthExpired, DevServerDown, NarrationError, RemoteUR
 from .recording.saved import RecordingError
 from .recording.timeline import describe
 from .themes import theme as themes
+from .video.callouts import CalloutError
 from .video.rebuild import load_kept, rebuild, recorded_voice
 from .web import ServerError
 
 KNOWN_ERRORS = (NarrationError, AuthExpired, RemoteURLRefused, DevServerDown,
                 voiceover.MissingSettings, themes.ThemeError, ComponentError, RecordingError,
-                edits.EditsError, ServerError, reword.NeedsGoAhead, reword.VoiceFailed)
+                edits.EditsError, CalloutError, ServerError, reword.NeedsGoAhead,
+                reword.VoiceFailed)
 
 
 def _demo_path(name_or_path: str) -> Path:

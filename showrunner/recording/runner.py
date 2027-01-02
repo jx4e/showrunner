@@ -14,7 +14,7 @@ leaves a misleading mp4 behind (a mistake in the edits file stops it before any 
    (teardown always), then build out_dir/<name>[.dry].mp4 from the recording
    with the edits applied;
 5. keep the recording, without the edits (see saved.py), replacing the last one only now
-   that all went well, or if all but a slide did: an edit can fix that without recording again.
+   that all went well, or if all but a slide or callout did: an edit can fix that without recording again.
 """
 import importlib.util
 import os
@@ -35,6 +35,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from ..components.component import ComponentError
 from ..paths import AUTH_DIR
 from ..themes.theme import find_theme, read_colors
+from ..video.callouts import CalloutError
 from ..video.compose import compose
 from . import edits, reword, saved, voiceover
 from .capture import LAUNCH_ARGS, ZOOM_SCALE, Capture
@@ -267,7 +268,7 @@ def _record(module: ModuleType, name: str, video: Path, dry_run: bool,
                     lines=[saved.Line(key, text, *demo.spoken[key], audio=lines[key][0])
                            for key, text in module.NARRATION],
                     slides=demo.slides, zooms=demo.zooms, captions=cfg.get("captions", True),
-                    theme=theme.name, marks=demo.marks,
+                    theme=theme.name, marks=demo.marks, callouts=demo.callouts,
                     voice=("", "") if dry_run else (preset.voice_id, preset.model_id))
                 kept_in = saved.folder_for(out_dir, dry_run)
                 try:
@@ -278,10 +279,10 @@ def _record(module: ModuleType, name: str, video: Path, dry_run: bool,
                               f"{name}{' --dry-run' if dry_run else ''}` that they still fit "
                               "this one", file=sys.stderr)
                     out = compose(browser, work, result.recording, theme, video, result.clock)
-                except ComponentError:  # only a slide is wrong, not what was recorded
+                except (ComponentError, CalloutError):  # what was recorded is still fine
                     if _keep(recording, kept_in):
                         print("showrunner: kept the recording. To make the video without recording "
-                              f"again, change the slide in {name}.edits.json, or the theme, and "
+                              f"again, change that in {name}.edits.json, or the theme, and "
                               f"run `showrunner render {name}{' --dry-run' if dry_run else ''}`",
                               file=sys.stderr)
                     raise

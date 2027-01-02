@@ -24,7 +24,7 @@ from .saved import Line, Recording
 
 GAP = 0.25  # seconds of quiet to leave after a longer line, as `demo.voiceover` does
 EDGE = 0.1  # seconds to stay away from a movement, which also covers times that are a frame out
-READ = 1.0  # seconds to leave a slide's step on screen if its time was set by hand
+READ = 1.0  # seconds to leave a callout on screen, or a slide's step if its time was set by hand
 # A held frame looks like a page that nobody is touching, which is normal for about one sentence.
 # After 3 s, some 8 words, with not even the cursor moving, the video seems to have stopped.
 LONG_HOLD = 3.0
@@ -94,6 +94,7 @@ def _shorten(recording: Recording, line: Line, seconds: float, ends: float,
     keep = [(x.start, x.end) for x in recording.slides if not _is_over(x, line)]
     keep += [(x.start + at, x.start + at + READ) for x in recording.slides if _is_over(x, line)
              for at in x.steps if at is not None]
+    keep += [(x.start, min(x.end, x.start + READ)) for x in recording.callouts]
     # from the line's start, as it takes a moment to tell a blinking text cursor from an action
     movement = find_movement(recording.raw, line.start, ends)
     found = [(_frames(recording, a, _up), _frames(recording, b, _down))

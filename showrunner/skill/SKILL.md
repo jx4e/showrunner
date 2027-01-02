@@ -78,7 +78,7 @@ Helpers: `voiceover(key, pad=0.25)` (starts the line, runs the block, waits for
 the line + pad to end), `click(locator, glide_ms=600)` (cursor glides, pulses,
 clicks), `type(locator, text, delay_ms=60)` (click, then human-speed typing),
 `highlight(locator, ms=1500)` (ring where the element is at that moment; it doesn't follow
-scrolling or movement), `pause(seconds)`.
+scrolling or movement), `callout(locator, text, seconds=None)` (below), `pause(seconds)`.
 `page.goto("/path")` is relative to `base_url`.
 
 Visual helpers:
@@ -88,6 +88,10 @@ Visual helpers:
   an element that already fills the page barely zooms, so target something smaller.
   `click`, `type` and `highlight` pan by themselves if their target is off camera. Scrolling
   doesn't move the camera, so zoom again after you scroll.
+- `callout(locator, "One click")`: a short label with an arrow to the element. It doesn't wait: it shows until the
+  `voiceover` block ends, so call it first and zoom or click while it shows. It follows zooms and finds its own side.
+  Outside a block, or to end it sooner, give `seconds`. Like a ring it doesn't follow scrolling or movement, so scroll first. Don't
+  point at something that fills the view once zoomed: there is no room for the label. At most 60 characters. See When to use a callout.
 - `title(heading, subtitle="", seconds=2.5, key=None)`: full-screen card. Pass `key` to speak
   that narration line over the card. Call it in `run`, between `voiceover` blocks, never in `setup`.
 - `slide(component, seconds=2.5, key=None, steps=(), **settings)`: the general form of `title`, which is
@@ -109,6 +113,15 @@ Visual helpers:
   `steps=[1.5]` holds a number back until 1.5 s.
   Real lines differ in length from a dry run's, so a time near the end can stop the real run.
 - Captions are added to every line automatically, along the bottom of the video.
+
+## When to use a callout
+
+`highlight` says "look here", which is enough when the narration names the thing. Use a callout when the viewer needs words on
+the thing itself: what an unlabelled icon or a number is, what is new or different about it, or which of several similar
+things matters, above all for people who watch on mute. Not to repeat a button's own label or the caption.
+
+Keep them few and short: two to five words, one at a time, and no more than two or three a minute. Two at once only to
+compare two things. Don't put a ring and a callout on the same element.
 
 ## When to use a slide
 
@@ -135,7 +148,7 @@ ones you have. If you don't have them, leave the slide out, or ask.
 
 ## Themes
 
-A theme restyles title cards, captions, and the ring and click-pulse color. Leave `theme` out
+A theme restyles title cards, captions, callouts, and the ring and click-pulse color. Leave `theme` out
 unless the user asks for one: their default, if any, applies by itself. They can choose it, and create
 and edit themes themselves, in `showrunner app` under Themes. To make one:
 
@@ -160,11 +173,11 @@ and edit themes themselves, in `showrunner app` under Themes. To make one:
 
 ## Small changes to a finished video
 
-To change what a line says, to reword a caption or a slide, to retime a slide's steps, to change, add or remove a zoom, or to cut out a wait, don't record again. Put the change in
+To change what a line says, to reword a caption, a callout or a slide, to remove a callout, to retime a slide's steps, to change, add or remove a zoom, or to cut out a wait, don't record again. Put the change in
 `~/.showrunner/demos/<name>.edits.json` and run `showrunner render <name>` (`--dry-run` for the dry
 run's video): the app needn't be running, and all of it is free except new narration in a real video.
 
-1. `showrunner timeline <name>` (same `--dry-run` rule) lists the lines, slides and zooms with the references to use, and the long `quiet` waits.
+1. `showrunner timeline <name>` (same `--dry-run` rule) lists the lines, slides, zooms and callouts with the references to use, and the long `quiet` waits.
 2. Write the file, with only the parts you need:
 
 ```json
@@ -173,6 +186,7 @@ run's video): the app needn't be running, and all of it is free except new narra
   "slides": {"(start)/slide1": {"component": "title", "settings": {"heading": "Export in bulk"}}},
   "zooms": {"select/zoom1": {"offset": 0.5, "scale": 1.5}, "export/zoom1": {"remove": true}},
   "add_zooms": [{"line": "export", "offset": 1, "scale": 2, "x": 1700, "y": 120}],
+  "callouts": {"export/callout1": {"text": "One click"}, "select/callout1": {"remove": true}},
   "cuts": [{"from": 9, "to": 14.5}],
   "narration": {"intro": "You can now export every client at once."}
 }
@@ -281,7 +295,7 @@ Rules the runner enforces or the video depends on:
    and **Read the contact sheet PNG** (its path is the last line `check` prints). Dry runs are silent with estimated
    timing (`audio: none` is expected). Look for: blank/loading frames, wrong page,
    cursor not where the narration says, things off-screen, zooms that crop what matters,
-   captions covering what the line is about.
+   captions covering what the line is about, a callout covering something that matters.
 7. **Real audio, once** (spends credits; only after the dry run looks right).
    Check budget first if the demo is long or credits may be low (below). Then
    `showrunner record <name>` - it prints the
@@ -327,11 +341,14 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | Video much longer than intended | Narration over budget (2.6 words/s) or long pauses. Cut words first |
 | `no kept recording` / `has only a dry-run recording` / `different version of showrunner` from `render` | Nothing usable to rebuild from: follow the message (add or drop `--dry-run`), or `record` again. `render` can't pick up edits to the demo script either |
 | `no slide component ...` / `slide has no setting ...` / `slide needs ...` / `... must be text` | A `demo.slide` or `demo.title` call is wrong: the message names the valid choices |
-| `skipped an edit in ...` | The narration line, slide or zoom it names isn't in this recording, or the time is too late or under a slide, or a step is past its slide's end. Run `showrunner timeline <name>` and fix or remove the edit |
+| `skipped an edit in ...` | The narration line, slide, zoom or callout it names isn't in this recording, or the time is too late or under a slide, or a step is past its slide's end. Run `showrunner timeline <name>` and fix or remove the edit |
 | `... .edits.json: ...` and nothing was made | A mistake in the edits file: the message names the entry and what is allowed |
 | `slide N of the video (...): its text doesn't fit on the slide` | Too many or too long bullets, or a long label, for this theme. Cut words first, or split the slide in two. The recording was kept: shorten the text in `<name>.edits.json` and run `showrunner render <name>` (add `--dry-run` for a dry run), and change the demo script to match. Splitting a slide needs a new `record` |
 | `... slide: step N is set to ...` / `steps is a list of N ...` / `steps: number N ...` | The `steps` of that `demo.slide` are past its end, more than it has, or out of order. Fix or leave out the time; the rest are spread |
 | `'chart' slide: ...` | The values can't be drawn honestly or readably: the message says which one and why. The recording was kept: correct `values` in `<name>.edits.json` (give all of them, as they replace the old ones), run `showrunner render <name>`, and change the demo script to match |
+| `callout ...: there is no room for it` | Its element nearly fills the view, or other callouts are in the way. The recording was kept: shorten the text, remove it or lower the zoom's `scale` in `<name>.edits.json` and run `showrunner render <name>`, and change the demo script to match. To point at something smaller, `record` again |
+| `callout ... is outside a voiceover block` / `has ... characters` / `isn't visible` / `seconds must be more than 0` | That `demo.callout` call is wrong: the message says what to change |
+| `callout ... isn't in the video` | The camera was zoomed in elsewhere all the time it showed. Move the callout or the zoom |
 | `no theme ...` / `theme ... couldn't load` | Wrong theme name, or `theme.css` points at a font or image that isn't in its folder |
 | Long silence in the final | A slow step without narration over it: cut it (`cuts` in `<name>.edits.json`), or extend the line covering it |
 | `skipped an edit ...: it would chop through the narration of ...` | The cut covers part of a line. Use the times in the message: the first keeps the line, the second removes it |

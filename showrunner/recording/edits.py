@@ -7,12 +7,13 @@ They are in one optional file beside the demo's script, <name>.edits.json:
       "slides": {"(start)/slide1": {"component": "title", "settings": {"heading": "Hi"}}},
       "zooms": {"count/zoom1": {"offset": 1.5, "scale": 1.5}, "count/zoom2": {"remove": true}},
       "add_zooms": [{"line": "name", "offset": 0.5, "scale": 2, "x": 300, "y": 200}],
+      "callouts": {"count/callout1": {"text": "Press it"}, "name/callout1": {"remove": true}},
       "cuts": [{"from": 6.5, "to": 14}],
       "narration": {"name": "Type your name."}
     }
 
 A position is a narration line and an `offset` in seconds from its start, as the next recording's
-times will differ. A slide or zoom in the recording is called after the last line to start before
+times will differ. A slide, zoom or callout in the recording is called after the last line to start before
 it and counted from there, so "count/zoom2" stays the same whatever is added to other lines. START
 stands for the time before the first line.
 
@@ -35,6 +36,7 @@ from pathlib import Path
 
 from ..components.component import ComponentError, find_component
 from ..components.steps import check_set_times, fit
+from ..video.callouts import Callout, CalloutError, check_text
 from ..video.clock import FPS, FRAME, Clock, whole_frames
 from ..video.overlays import FADE, Slide
 from ..video.render import HEIGHT, WIDTH, View, Zoom
@@ -65,16 +67,17 @@ class Edits:
     slides: dict[str, dict] = field(default_factory=dict)  # by reference, as are zooms
     zooms: dict[str, dict] = field(default_factory=dict)
     add_zooms: list[dict] = field(default_factory=list)
+    callouts: dict[str, dict] = field(default_factory=dict)
     cuts: list[dict] = field(default_factory=list)
     narration: dict[str, str] = field(default_factory=dict)  # by narration key
 
 
 @dataclass(frozen=True)
 class Part:
-    """A slide or zoom, and what the edits did to it."""
+    """A slide, zoom or callout, and what the edits did to it."""
     line: str  # the narration key it comes after, or START
     ref: str  # what the edits file calls it, or "" if it was added there
-    item: Slide | Zoom
+    item: Slide | Zoom | Callout
     change: str = ""  # or "edited", "added" or "removed"
 
 
@@ -127,8 +130,8 @@ def _check_characters(data: object) -> None:
 
 
 def _check(path: Path, data: object) -> Edits:
-    data = _object(data, "the file", ("captions", "slides", "zooms", "add_zooms", "cuts",
-                                     "narration"))
+    data = _object(data, "the file", ("captions", "slides", "zooms", "add_zooms", "callouts",
+                                      "cuts", "narration"))
     captions = _object(data.get("captions", {}), "captions")
     for key, text in captions.items():
         if not isinstance(text, str):
@@ -155,6 +158,16 @@ def _check(path: Path, data: object) -> Edits:
             if name not in edit:
                 raise EditsError(f"{where} needs {name!r}")
         _check_zoom(where, edit)
+    callouts = _object(data.get("callouts", {}), "callouts")
+    for ref, edit in callouts.items():
+        where = _reference(ref, "callout")
+        edit = _object(edit, where, ("text", "remove"))
+        if len(edit) != 1 or edit.get("remove", True) is not True:
+            raise EditsError(f'{where}: write {{"text": "New words"}} or {{"remove": true}}')
+        try:
+            check_text(edit.get("text", "-"))
+        except CalloutError as e:
+            raise EditsError(f"{where}: {e}") from None
     cuts = data.get("cuts", [])
     _check_cuts(cuts)
     narration = _object(data.get("narration", {}), "narration")
@@ -162,7 +175,7 @@ def _check(path: Path, data: object) -> Edits:
         if not isinstance(text, str) or not text.strip():
             raise EditsError(f"narration: {key!r} must be the words to say, got {text!r}; "
                              "to remove a line, cut it")
-    return Edits(path, captions, slides, zooms, add_zooms, cuts, narration)
+    return Edits(path, captions, slides, zooms, add_zooms, callouts, cuts, narration)
 
 
 def _object(value: object, where: str, fields: tuple[str, ...] | None = None) -> dict:
@@ -242,7 +255,7 @@ def sections(recording: Recording) -> dict[str, tuple[float, float]]:
 
 
 def _find_parts(recording: Recording) -> dict[str, Part]:
-    """Every slide and zoom by reference.
+    """Every slide, zoom and callout by reference.
 
     They go by the order things happened in, never by how long they took, so recording again
     gives the same references. The zoom out behind a slide isn't listed: see `_in_sequence`.
@@ -252,7 +265,7 @@ def _find_parts(recording: Recording) -> dict[str, Part]:
     found: dict[str, Part] = {}
     counts: dict[str, int] = {}
 
-    def add(kind: str, item: Slide | Zoom, before: list[str]) -> None:
+    def add(kind: str, item: Slide | Zoom | Callout, before: list[str]) -> None:
         line = before[-1] if before else START
         counts[f"{line}/{kind}"] = n = counts.get(f"{line}/{kind}", 0) + 1
         found[f"{line}/{kind}{n}"] = Part(line, f"{line}/{kind}{n}", item)
@@ -262,6 +275,8 @@ def _find_parts(recording: Recording) -> dict[str, Part]:
     for zoom in recording.zooms:
         if zoom not in resets:
             add("zoom", zoom, [x.key for x in lines if x.start <= zoom.start])
+    for callout in recording.callouts:
+        add("callout", callout, [x.key for x in lines if x.start <= callout.start])
     return found
 
 
@@ -434,6 +449,13 @@ def apply(recording: Recording, edits: Edits, voices: Voices | None = None) -> E
             added.append(Part(edit["line"], "", zoom, "added"))
         except _Skip as e:
             skipped.append(f"add_zooms number {i}: {e}")
+    for ref, edit in edits.callouts.items():
+        try:
+            part = _find(parts, spans, ref)
+            parts[ref] = (replace(part, change="removed") if "remove" in edit else
+                          replace(part, item=replace(part.item, **edit), change="edited"))
+        except _Skip as e:
+            skipped.append(f"callout {ref!r}: {e}")
 
     cuts, clock = [], Clock()
     for i, cut in enumerate(edits.cuts, start=1):
@@ -449,7 +471,10 @@ def apply(recording: Recording, edits: Edits, voices: Voices | None = None) -> E
     if any(x.change for x in everything if isinstance(x.item, Zoom)):
         zooms = _in_sequence([x.item for x in everything
                               if isinstance(x.item, Zoom) and x.change != "removed"], slides)
-    result = replace(recording, lines=list(lines.values()), slides=slides, zooms=zooms)
+    callouts = [x.item for x in everything
+                if isinstance(x.item, Callout) and x.change != "removed"]
+    result = replace(recording, lines=list(lines.values()), slides=slides, zooms=zooms,
+                     callouts=callouts)
     paced = pace(result, voices or {}, clock)
     return Edited(replace(result, lines=paced.lines), everything, skipped, sorted(cuts),
                   paced.clock, narration, paced.shortened, paced.warnings)
