@@ -54,13 +54,14 @@ def speech_over(start: float, end: float,
                 spoken: Sequence[tuple[float, float]]) -> tuple[float, float]:
     """When someone is speaking over the slide shown from `start` to `end`: all of it if nobody is.
 
-    These two and `spoken`, each line's (start, duration), are on the capture clock. A line that
-    began before the slide only counts if it goes on for most of it. Otherwise the slide isn't
-    what the line is about, and the steps would be squeezed into its last words.
+    These two and `spoken`, each line's (start, duration), are on the capture clock. A line counts
+    if most of it is spoken over the slide, or if it goes on for most of the slide. Otherwise the
+    slide isn't what the line is about, and the steps would be squeezed into its last words. Which
+    began first says nothing: a slide opened in a voiceover block starts just after its line.
     """
     for at, duration in spoken:
         begins, ends = max(at, start), min(at + duration, end)
-        if ends - begins > (0 if at >= start else (end - start) / 2):
+        if ends - begins > min(duration, end - start) / 2:
             return begins - start, ends - start
     return 0.0, end - start
 

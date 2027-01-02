@@ -100,6 +100,13 @@ def test_speech_over_a_slide():
     assert speech_over(10, 14, [(9, 8)]) == (0, 4)
 
 
+@pytest.mark.parametrize("duration", [1.5, 2.9, 3.1])
+def test_speech_over_a_slide_opened_in_a_voiceover_block(duration):
+    """The line starts just before the slide, and may be much shorter than it."""
+    assert speech_over(10, 16, [(9.999, duration)]) == pytest.approx((0, duration - 0.001))
+    assert speech_over(10, 16, [(5, 4), (9.999, duration)])[1] == pytest.approx(duration - 0.001)
+
+
 def test_a_component_asks_for_its_times(boxes, page):
     (boxes / "component.html").write_text("${items.map((x, i) => `${x}${step(i) + 0.5} `)}")
     found, given = find_component("boxes"), {"items": ["a", "b"]}
