@@ -77,10 +77,10 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
   - `--generate` is only needed for [new wording](#new-wording) in the edits file.
 - `render <name-or-path> [--dry-run] [--theme NAME] [--generate N]`: rebuilds the mp4 from the last recording, replacing it. Doesn't need your app, its dev server or the demo script. It costs no credits, except for [new wording](#new-wording): then it stops and says how many characters that needs, and `--generate N` lets it generate up to that many.
   - `--dry-run` rebuilds the dry run's video.
-  - `--theme` tries another look on the title cards, captions, callouts, highlight ring and click pulse. Without it, the theme it was recorded with is used, including any edits you've made to it since.
+  - `--theme` tries another look on the title cards, captions, callouts, highlight ring and click pulse. Without it, the theme in its [edits](#edits) is used, or else the one it was recorded with, including any changes you've made to that theme since.
   - In a recording made by an older showrunner, the ring and pulse are part of the footage. If the theme changes their color, `render` warns you that you need to record again to see it.
 - `timeline <name-or-path> [--dry-run]`: lists the narration lines, slides, zooms and callouts in the last recording, with their times and what your edits call them, and the quiet waits you may want to cut. See [Edits](#edits).
-- `app [--no-open] [--port N]`: opens a page in your browser with two sections. **Videos** is for browsing and playing them, and seeing why the last run of one failed. **Themes** is for creating and editing themes, and choosing the default. New recordings and themes show up by themselves. Runs until you press Ctrl-C, and only on this machine.
+- `app [--no-open] [--port N]`: opens a page in your browser with two sections. **Videos** is for browsing, playing and [editing](#in-the-app) them, and seeing why the last run of one failed. **Themes** is for creating and editing themes, and choosing the default. New recordings and themes show up by themselves. Runs until you press Ctrl-C, and only on this machine.
 - `theme new <name>`: creates a theme for you to edit.
 - `theme edit [name] [--no-open] [--port N]`: opens the app on that theme, until you press Ctrl-C. With `--png`, saves a picture of its preview instead and exits.
 - `check <video>`: prints duration, size, audio and gap info, and the path of a contact sheet PNG.
@@ -134,7 +134,23 @@ See [`showrunner/skill/example_demo.py`](showrunner/skill/example_demo.py), and 
 
 ## Edits
 
-You can change what is said, a slide's text or the timing of its steps, a caption's or callout's wording or a zoom, and cut out slow waits, without touching the demo script or recording again. Write the changes in `~/.showrunner/demos/<name>.edits.json`, beside the script, then run `showrunner render <name>` (with `--dry-run` for the dry run's video). Both `render` and `record` apply the file, to dry and real videos alike. The kept recording isn't changed, so deleting an edit undoes it.
+You can change what is said, a slide's text or the timing of its steps, a caption's or callout's wording, a zoom or the theme, and cut out slow waits, without touching the demo script or recording again. Do it in the app, or in a file.
+
+### In the app
+
+Open `showrunner app`, choose a video and press **Edit**. Under the video is a timeline of its narration, slides, captions, zooms and cuts. Click one to change just that; with nothing selected you can choose the theme. Add zooms and cuts at the moment you are looking at: a cut added while a line is spoken takes out the whole line, and otherwise it ends by the next one. Changes save as you make them, to the file described below, and you can undo them while the app runs. **Back to the original recording** removes them all.
+
+The preview plays the kept recording with your changes over it, drawn and timed by the code that builds the video. It isn't the finished video: it can pause for a moment at a cut, a caption can sit a pixel or two off, and strong colors can look slightly different. **Render** builds the mp4 in the background. If you cancel it or it fails, the earlier mp4 stays. It never spends credits.
+
+A video can be edited if its recording was kept. Otherwise its page says why not; recording the demo again is the way to edit it. The app only edits demos whose script is in `~/.showrunner/demos/`. One you recorded from a path elsewhere keeps its edits beside that script, so change them [in the file](#in-the-file) and run `showrunner render <path>`. What is said, callouts, the timing of a slide's steps and a chart's values can't be changed here yet: use the file for those.
+
+The preview doesn't show callouts or [new wording](#new-wording) from the file, and says so when there are any. **Render** does include them. If new wording hasn't been generated yet, it stops and gives you the command that shows the cost.
+
+Dry and real runs share the edits. The page says which one you are editing, and warns you about cuts, as the two runs' times differ.
+
+### In the file
+
+Write the changes in `~/.showrunner/demos/<name>.edits.json`, beside the script (for one you record by path, that is beside it wherever it is), then run `showrunner render <name>` (with `--dry-run` for the dry run's video). Both `render` and `record` apply the file, to dry and real videos alike. The kept recording isn't changed, so deleting an edit undoes it.
 
 `showrunner timeline <name>` prints what there is to edit. Lines are timed from the start of the video, and the slides, zooms and callouts under each from the start of their line:
 
@@ -160,7 +176,8 @@ An edits file can have any of these:
   "add_zooms": [{"line": "name", "offset": 0.5, "scale": 2, "x": 300, "y": 200}],
   "callouts": {"count/callout1": {"text": "One click"}},
   "cuts": [{"from": 9, "to": 14.5}],
-  "narration": {"name": "Type your name."}
+  "narration": {"name": "Type your name."},
+  "theme": "acme"
 }
 ```
 
@@ -175,10 +192,13 @@ An edits file can have any of these:
 - **`callouts`** takes either new `text` for a callout or `"remove": true`.
 - **`cuts`** takes sections out of the video, each `from` one time `to` another. See [Cuts](#cuts).
 - **`narration`** changes what is said, and the caption with it unless `captions` has that line too. See [New wording](#new-wording).
+- **`theme`** is the [theme](#themes) to use instead of the demo's own.
 
 Every slide returns the camera to the whole page. If a zoom starts while another is still moving, it takes over from where that one got to.
 
 Edits follow their narration line when you record again and its timing changes. If one no longer fits, because its line is gone or too short, a step is set past the end of its slide, or a slide covers the app at that moment, it is skipped with a warning and the video is still made. So is a video whose slide has fewer steps than `steps` gives times for: the extra times are ignored, with a warning. A mistake in the file, such as a misspelled field, stops the command before it does anything. An edit to `count/zoom1` applies to whatever is now the first zoom after `count`, so check `timeline` after changing the script. Cuts don't follow their line: see below.
+
+Only one thing at a time can record or render a demo. A second, in the app or another terminal, stops with a message and changes nothing.
 
 ### Cuts
 
@@ -232,7 +252,7 @@ You can do all of this in `showrunner app`, under **Themes**, or from the comman
    **Add font files**, under each font, takes woff2, woff, ttf and otf files and uses them for that part; afterwards the font is in the list for the others too. Pick the regular, bold and italic files together and they work as one font. A weight you don't add is imitated. **Add a logo**, under **Title card**, takes an svg, png, jpg or webp. Files are copied into the theme's folder and stay there if you undo.
 
    Most themes only change the variables at the top of the file; any other CSS for `.card`, `.caption` and `.callout` works too. By hand, put fonts and images in the same folder and use relative URLs: an `@font-face` rule for a font, and for a logo `--logo: url("logo.svg")` with `--logo-size` (its height) and `--logo-position` (`above` the heading, `top left`, `top` or `top right`). Only title cards show the logo.
-3. Use it with `"theme": "acme"` in a video's `DEMO`, or for every video by choosing **Make default** in the app. `SHOWRUNNER_THEME=acme` in `~/.showrunner/.env` does the same, and wins over the app's choice. `"theme": "default"` is the built-in look. To change the theme of a video you've already recorded, run `showrunner render <name> --theme acme`.
+3. Use it with `"theme": "acme"` in a video's `DEMO`, or for every video by choosing **Make default** in the app. `SHOWRUNNER_THEME=acme` in `~/.showrunner/.env` does the same, and wins over the app's choice. `"theme": "default"` is the built-in look. To change the theme of a video you've already recorded, choose it on the video's **Edit** page, or run `showrunner render <name> --theme acme` to use it once.
 
 A theme whose folder or `theme.css` is a link to somewhere else works in videos, but the app doesn't list or open it.
 
@@ -256,7 +276,7 @@ Callouts look like captions, with an arrow and border in `--accent`, unless you 
 |---|---|
 | `cli.py`, `paths.py` | the commands, and where files are kept |
 | `web.py` | the local web server under the app |
-| `app/` | `showrunner app`: its addresses, the videos with their thumbnails, and the list of themes |
+| `app/` | `showrunner app`: its addresses, the videos with their thumbnails, the list of themes, and the video editor: `video_editor.py` changes the edits file, `preview.py` tells the page what to show when, and `renders.py` builds videos in the background |
 | `recording/` | runs a demo in the browser, captures it and generates the narration; also keeps the recording and applies edits to it, with `reword.py` for what new wording costs and `pacing.py` for making room for it |
 | `video/` | builds the mp4: zooms, title cards, captions, callouts, highlight rings and click pulses, animations, audio; `clock.py` says where each moment of the recording is in the video once cuts are made and frames are held, and `stillness.py` when its picture is moving; also the `check` script |
 | `components/` | the kinds of slide, a folder each |
@@ -277,6 +297,8 @@ type = "a list"   # or "a list of texts", "text", "number", "true or false", "a 
 type = "text"
 default = ""
 ```
+
+The app lets you change every `text` and `a list of texts` setting of a slide. Give one that isn't words to read, such as a chart's `type`, its `choices`, and it is left out.
 
 `component.html` uses them in `${ }`, which holds any JavaScript expression. Values are escaped, dicts keep the order the demo wrote them in, and ``html`...` `` makes markup inside an expression:
 

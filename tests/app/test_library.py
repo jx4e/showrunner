@@ -133,3 +133,12 @@ def test_half_written_videos_are_not_listed(library):
     (library.folder / "a/a.dry.1a2b3c4d.part.mp4").write_bytes(b"half a video")
     (library.folder / "a/a.5e6f7a8b.part.mp4").write_bytes(b"half a video")
     assert [v["kind"] for v in library.demos()[0]["videos"]] == ["dry"]
+
+
+def test_a_recording_without_a_video_is_listed(library):
+    """A slide that doesn't fit stops the video, and can be put right without recording again."""
+    folder = library.folder / "stopped" / "recording.dry"
+    folder.mkdir(parents=True)
+    (folder / "recording.json").write_text("{}")
+    [demo] = library.demos()
+    assert demo["name"] == "stopped" and demo["recordings"] == ["dry"] and demo["videos"] == []

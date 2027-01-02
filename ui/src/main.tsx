@@ -10,14 +10,15 @@ import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import './app.css';
+import { EditScreen } from './edit/EditScreen';
 import { link, useRoute } from './route';
 import { ThemeScreen } from './theme/ThemeScreen';
 import { Themes } from './themes/Themes';
 import { Videos } from './videos/Videos';
 
 function App() {
-  const { section, name } = useRoute();
-  const title = section === 'videos' ? 'Videos' : name || 'Themes';
+  const { section, name, edit } = useRoute();
+  const title = edit ? `Edit ${name}` : section === 'videos' ? 'Videos' : name || 'Themes';
   useEffect(() => { document.title = `${title} - showrunner`; }, [title]);
   return <div className="app">
     <TopNav label="Sections">
@@ -25,7 +26,7 @@ function App() {
       <TopNavItem label="Themes" href={link('themes')} isSelected={section === 'themes'} />
     </TopNav>
     <div className="screen">
-      {section === 'videos' ? <Videos name={name} /> : name ? <ThemeScreen key={name} name={name} /> : <Themes />}
+      {edit ? <EditScreen key={`${edit}/${name}`} name={name} kind={edit} /> : section === 'videos' ? <Videos name={name} /> : name ? <ThemeScreen key={name} name={name} /> : <Themes />}
     </div>
   </div>;
 }

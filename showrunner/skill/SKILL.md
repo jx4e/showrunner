@@ -173,7 +173,12 @@ and edit themes themselves, in `showrunner app` under Themes. To make one:
 
 ## Small changes to a finished video
 
-To change what a line says, to reword a caption, a callout or a slide, to remove a callout, to retime a slide's steps, to change, add or remove a zoom, or to cut out a wait, don't record again. Put the change in
+The user can make most of these changes themselves, with a live preview: `showrunner app`, then the video, then
+**Edit**. Offer that when they want to try things out. It runs until stopped, so leave starting it to them. It writes the
+same edits file as below (but not new narration, callouts, a slide's step times or a chart's values, which only go in the file), so read the file again before you change it. It only edits demos in `~/.showrunner/demos/`: one
+recorded by path has its edits beside its script, for `showrunner render <path>`.
+
+To change what a line says, to reword a caption, a callout or a slide, to remove a callout, to change the theme, to retime a slide's steps, to change, add or remove a zoom, or to cut out a wait, don't record again. Put the change in
 `~/.showrunner/demos/<name>.edits.json` and run `showrunner render <name>` (`--dry-run` for the dry
 run's video): the app needn't be running, and all of it is free except new narration in a real video.
 
@@ -188,7 +193,8 @@ run's video): the app needn't be running, and all of it is free except new narra
   "add_zooms": [{"line": "export", "offset": 1, "scale": 2, "x": 1700, "y": 120}],
   "callouts": {"export/callout1": {"text": "One click"}, "select/callout1": {"remove": true}},
   "cuts": [{"from": 9, "to": 14.5}],
-  "narration": {"intro": "You can now export every client at once."}
+  "narration": {"intro": "You can now export every client at once."},
+  "theme": "acme"
 }
 ```
 
@@ -204,6 +210,7 @@ run's video): the app needn't be running, and all of it is free except new narra
    `narration` changes what is said, and the caption with it (don't add a `captions` entry for the same line unless
    the two should differ). The video is fitted to the new length: a shorter line loses its pause where nothing
    moves, and a longer one runs into the quiet after it and then holds a still frame.
+   `theme` is used instead of the demo's own, by later recordings too.
 3. Render, and read any `skipped an edit` warning: that edit had nothing to act on. Then check the contact sheet.
 
 **New narration spends credits, and only the user can agree to that.** `render` generates nothing at first: it stops with
@@ -305,7 +312,7 @@ Rules the runner enforces or the video depends on:
    differ from estimates, so pacing shifts.
 9. **Report**: mp4 path, duration, size in MB (from `check`), characters
    generated, and that you have **not listened to the audio**. Mention `showrunner app`, which
-   lets them browse and play all their videos. It runs until stopped, so leave starting it to them.
+   lets them browse, play and edit all their videos. It runs until stopped, so leave starting it to them.
    If you stopped after the dry run, report its path, duration, size, what the contact
    sheet showed, "no audio yet (dry run)", and the estimated cost of a real run:
    `sum(len(t) for _, t in NARRATION)` characters, with the voice preset (`pr` ~0.5
@@ -342,6 +349,7 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | `no kept recording` / `has only a dry-run recording` / `different version of showrunner` from `render` | Nothing usable to rebuild from: follow the message (add or drop `--dry-run`), or `record` again. `render` can't pick up edits to the demo script either |
 | `no slide component ...` / `slide has no setting ...` / `slide needs ...` / `... must be text` | A `demo.slide` or `demo.title` call is wrong: the message names the valid choices |
 | `skipped an edit in ...` | The narration line, slide, zoom or callout it names isn't in this recording, or the time is too late or under a slide, or a step is past its slide's end. Run `showrunner timeline <name>` and fix or remove the edit |
+| `... is already being recorded or rendered` | The user may be rendering it in `showrunner app`, or another run is going. Wait and try again; don't stop what you didn't start |
 | `... .edits.json: ...` and nothing was made | A mistake in the edits file: the message names the entry and what is allowed |
 | `slide N of the video (...): its text doesn't fit on the slide` | Too many or too long bullets, or a long label, for this theme. Cut words first, or split the slide in two. The recording was kept: shorten the text in `<name>.edits.json` and run `showrunner render <name>` (add `--dry-run` for a dry run), and change the demo script to match. Splitting a slide needs a new `record` |
 | `... slide: step N is set to ...` / `steps is a list of N ...` / `steps: number N ...` | The `steps` of that `demo.slide` are past its end, more than it has, or out of order. Fix or leave out the time; the rest are spread |

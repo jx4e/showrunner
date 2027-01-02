@@ -43,6 +43,26 @@ def _area(mark: Mark) -> tuple[int, int, int, int]:
     return left, top, max(0, right - left), max(0, bottom - top)
 
 
+def mark_html(mark: Mark, left: int = 0, top: int = 0) -> str:
+    """`left` and `top`: the corner of the page that is drawn."""
+    return (f'<div style="position:absolute;left:{mark.x - left}px;top:{mark.y - top}px;'
+            f'width:{mark.width}px;height:{mark.height}px"><div class="{mark.kind}"></div></div>')
+
+
+def place_marks(marks: Sequence[Mark], video_start: float,
+                video_end: float) -> list[tuple[Mark, float]]:
+    """The marks that are seen between those times, and how long each fades out for."""
+    found = []
+    for mark in marks:
+        if not mark.width and not mark.height:
+            mark = replace(mark, x=round(mark.x), y=round(mark.y))
+        mark = replace(mark, end=min(mark.end, video_end))
+        if mark.end > max(mark.start, video_start) and all(_area(mark)[2:]):
+            seconds = round(mark.end - mark.start, 3)
+            found.append((mark, min(RING_FADE, seconds / 2) if mark.kind == "ring" else 0.0))
+    return found
+
+
 def render_marks(browser: Browser, work: Path, marks: Sequence[Mark], video_start: float,
                  video_end: float, theme: Theme = Theme()) -> list[Overlay]:
     """Draw the marks that are seen between those times, in the order they were made.
@@ -55,24 +75,16 @@ def render_marks(browser: Browser, work: Path, marks: Sequence[Mark], video_star
     context = browser.new_context()
     try:
         page = stopped_page(context)
-        for mark in marks:
-            if not mark.width and not mark.height:
-                mark = replace(mark, x=round(mark.x), y=round(mark.y))
-            (left, top, width, height), end = _area(mark), min(mark.end, video_end)
-            if end <= max(mark.start, video_start) or not width or not height:
-                continue
-            body = (f'<div style="position:absolute;left:{mark.x - left}px;top:{mark.y - top}px;'
-                    f'width:{mark.width}px;height:{mark.height}px">'
-                    f'<div class="{mark.kind}"></div></div>')
-            seconds = round(end - mark.start, 3)
+        for mark, fade in place_marks(marks, video_start, video_end):
+            left, top, width, height = _area(mark)
+            body, seconds = mark_html(mark, left, top), round(mark.end - mark.start, 3)
             look = (body, width, height, seconds)
             if look not in films:
                 show(page, work, theme, body)
                 films[look] = film(page, seconds, work / f"mark{len(films)}.mkv",
                                    (width, height), detail=ZOOM_SCALE)
-            fade = min(RING_FADE, seconds / 2) if mark.kind == "ring" else 0.0
-            overlays.append(Overlay(films[look], mark.start, end, fade_out=fade, animated=True,
-                                    on_page=(left, top)))
+            overlays.append(Overlay(films[look], mark.start, mark.end, fade_out=fade,
+                                    animated=True, on_page=(left, top)))
         return overlays
     finally:
         context.close()

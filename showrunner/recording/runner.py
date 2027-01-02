@@ -217,7 +217,8 @@ def _record(module: ModuleType, name: str, video: Path, dry_run: bool,
     auth: str | None = cfg.get("auth")
     allow_remote = bool(cfg.get("allow_remote", False))
 
-    theme = find_theme(cfg.get("theme"))
+    own = find_theme(cfg.get("theme"))
+    theme = find_theme(changes.theme) if changes.theme else own
 
     storage_state = None
     if auth:
@@ -268,8 +269,9 @@ def _record(module: ModuleType, name: str, video: Path, dry_run: bool,
                     lines=[saved.Line(key, text, *demo.spoken[key], audio=lines[key][0])
                            for key, text in module.NARRATION],
                     slides=demo.slides, zooms=demo.zooms, captions=cfg.get("captions", True),
-                    theme=theme.name, marks=demo.marks, callouts=demo.callouts,
-                    voice=("", "") if dry_run else (preset.voice_id, preset.model_id))
+                    theme=own.name, marks=demo.marks, callouts=demo.callouts,
+                    voice=("", "") if dry_run else (preset.voice_id, preset.model_id),
+                    script=Path(module.__file__))
                 kept_in = saved.folder_for(out_dir, dry_run)
                 try:
                     result = edits.edited(recording, changes, voices)
@@ -302,15 +304,22 @@ def record(demo_path: Path, out_dir: Path, dry_run: bool) -> Path:
     out_dir = Path(out_dir).resolve()
     name = demo_path.stem
     changes = edits.load(edits.file_for(demo_path))  # before anything is deleted
+    if changes.theme:
+        find_theme(changes.theme)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with saved.making(out_dir):
+        return _record_into(out_dir, demo_path, name, dry_run, changes)
 
-    saved = os.environ.get("SHOWRUNNER_DRY_RUN")
+
+def _record_into(out_dir: Path, demo_path: Path, name: str, dry_run: bool,
+                 changes: edits.Edits) -> Path:
+    before = os.environ.get("SHOWRUNNER_DRY_RUN")
     os.environ["SHOWRUNNER_DRY_RUN"] = "1" if dry_run else "0"
     try:
         video = out_dir / f"{name}{'.dry' if dry_run else ''}.mp4"
         for stale in ("error.txt", "error.png"):
             (out_dir / stale).unlink(missing_ok=True)
 
-        out_dir.mkdir(parents=True, exist_ok=True)
         try:
             module = load_demo(demo_path)
             cfg = module.DEMO
@@ -323,7 +332,7 @@ def record(demo_path: Path, out_dir: Path, dry_run: bool) -> Path:
             (out_dir / "error.txt").write_text(traceback.format_exc())
             raise
     finally:
-        if saved is None:
+        if before is None:
             os.environ.pop("SHOWRUNNER_DRY_RUN", None)
         else:
-            os.environ["SHOWRUNNER_DRY_RUN"] = saved
+            os.environ["SHOWRUNNER_DRY_RUN"] = before

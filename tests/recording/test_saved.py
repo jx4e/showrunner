@@ -27,7 +27,7 @@ def make(tmp_path, content=b"video", **changes):
                   lines=[Line("a", "Café “one”", 1.0, 2.0, audio), Line("b", "Two", 3.0, 1.0)],
                   slides=[Slide("title", {"heading": "Hi", "subtitle": "there"}, 0.5, 1.0)], zooms=[Zoom(1.0, 0.7, View(1, 2, 960))],
                   marks=[Mark("ring", 1.5, 2, 30, 40, 1.0, 2.5)],
-                  callouts=[Callout("One “click”", 1.5, 2, 30, 40, 1.0, 2.5)])
+                  callouts=[Callout("One “click”", 1.5, 2, 30, 40, 1.0, 2.5)], script=tmp_path / "demo.py")
     return Recording(**{**values, **changes})
 
 
@@ -40,6 +40,7 @@ def test_round_trip_is_self_contained(tmp_path):
     assert kept.lines[0].audio.parent == folder and kept.lines[0].audio.read_bytes() == b"audio"
     assert (kept.slides, kept.zooms, kept.colors) == (recording.slides, recording.zooms, recording.colors)
     assert kept.marks == recording.marks and kept.callouts == recording.callouts
+    assert kept.script == recording.script
     assert kept.lines[0].text == "Café “one”" and kept.lines[1] == recording.lines[1]
 
 

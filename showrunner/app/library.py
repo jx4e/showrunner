@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..recording import saved
 from ..recording.voiceover import audio_duration
 from ..web import inside
 
@@ -53,14 +54,14 @@ class Library:
         self.thumbnails = media / "thumbnails"
         self.lengths: dict[Path, tuple[str, float | None]] = {}  # by path: version, seconds
 
-    def _demo_folder(self, name: str) -> Path | None:
+    def demo_folder(self, name: str) -> Path | None:
         folder = inside(self.folder, name)
         return folder if folder and folder.parent == self.folder.resolve() else None
 
     def _videos(self, name: str) -> list[Video]:
         """Newest first, at most one of each kind. The file isn't always named after its
         folder: `selftest` has example_demo.dry.mp4."""
-        folder = self._demo_folder(name)
+        folder = self.demo_folder(name)
         if folder is None or not folder.is_dir():
             return []
         found = []
@@ -78,13 +79,20 @@ class Library:
         return next((v for v in self._videos(name) if v.kind == kind), None)
 
     def error_image(self, name: str) -> Path | None:
-        folder = self._demo_folder(name)
+        folder = self.demo_folder(name)
         return inside(folder, "error.png") if folder else None
+
+    def _recordings(self, name: str) -> dict[str, float]:
+        """The date of each kind's recording, which can be there without a video: a slide that
+        doesn't fit stops the video, and an edit can put that right."""
+        folder = self.demo_folder(name)
+        return {kind: s.st_mtime for kind in ("real", "dry") if folder
+                and (s := _stat(saved.folder_for(folder, kind == "dry") / saved.DATA))}
 
     def _error(self, name: str) -> dict | None:
         """The last failure. Every run starts by deleting it, so it's there only if the last
         run failed."""
-        folder = self._demo_folder(name)
+        folder = self.demo_folder(name)
         path = inside(folder, "error.txt") if folder else None
         s = _stat(path)
         if path is None or s is None:
@@ -109,7 +117,7 @@ class Library:
         return seconds
 
     def demos(self) -> list[dict]:
-        """Every demo that has a video, a failure or a script, newest first."""
+        """Every demo that has a video, a recording, a failure or a script, newest first."""
         scripts = {p.stem: s.st_mtime for p in self.scripts.glob("[!._]*.py") if (s := _stat(p))}
         folders = {p.name for p in self.folder.iterdir()} if self.folder.is_dir() else set()
         videos = {name: self._videos(name) for name in folders | scripts.keys()}
@@ -118,11 +126,14 @@ class Library:
         demos = []
         for name, found in videos.items():
             error = self._error(name)
-            if not (found or error or name in scripts):
+            recordings = self._recordings(name)
+            if not (found or error or recordings or name in scripts):
                 continue
-            dates = [v.date for v in found] + ([error["date"]] if error else [])
+            dates = ([v.date for v in found] + ([error["date"]] if error else [])
+                     or list(recordings.values()))
             demos.append({
                 "name": name, "date": max(dates, default=scripts.get(name)), "error": error,
+                "recordings": list(recordings),
                 "videos": [{"kind": v.kind, "version": v.version, "size": v.size, "date": v.date,
                             "seconds": self._seconds(v)} for v in found]})
         return sorted(demos, key=lambda d: (-d["date"], d["name"]))
