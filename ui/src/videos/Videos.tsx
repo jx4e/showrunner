@@ -6,8 +6,10 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { Text } from '@astryxdesign/core/Text';
 import { useEffect, useRef, useState } from 'react';
 
+import { link } from '../route';
+import { usePolled } from '../server';
 import { DemoView } from './DemoView';
-import { type Demo, thumbnailUrl, useDemos, useOpenName } from './demos';
+import { type Demo, thumbnailUrl } from './demos';
 import { day, length, size } from './format';
 import './videos.css';
 
@@ -22,7 +24,7 @@ function Thumbnail({ demo }: { demo: Demo }) {
 function Row({ demo, isOpen }: { demo: Demo; isOpen: boolean }) {
   const [video] = demo.videos;
   const facts = video ? [length(video.seconds), size(video.size), day(demo.date)] : ['No video yet', day(demo.date)];
-  return <ListItem href={`#${encodeURIComponent(demo.name)}`} isSelected={isOpen} label={<span className="name">{demo.name}</span>}
+  return <ListItem href={link('videos', demo.name)} isSelected={isOpen} label={<span className="name">{demo.name}</span>}
     startContent={<Thumbnail demo={demo} key={video?.version} />}
     description={<span className="facts">
       <span>{facts.join(' · ')}</span>
@@ -34,9 +36,8 @@ function Row({ demo, isOpen }: { demo: Demo; isOpen: boolean }) {
     </span>} />;
 }
 
-export function Videos() {
-  const { demos, problem } = useDemos();
-  const name = useOpenName();
+export function Videos({ name }: { name: string }) {
+  const { data: demos, problem } = usePolled<Demo[]>('/demos');
   const [firstName] = useState(name);
   const [picked, setPicked] = useState(false);  // browsers only let a page play after a click
   const main = useRef<HTMLElement>(null);

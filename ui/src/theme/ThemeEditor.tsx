@@ -4,7 +4,7 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import './theme.css';
 import { CONTROLS } from './controls';
@@ -55,7 +55,7 @@ function Advanced({ session }: { session: Session }) {
   return <>
     <Text as="p" className="path" color="secondary" size="sm">{session.config.path}</Text>
     <div className="css">
-      <TextArea label="Theme CSS" value={session.css} hasSpellCheck={false} onChange={(css) => session.editCss(css)} />
+      <TextArea label="Theme CSS" isDisabled={!session.loaded} value={session.css} hasSpellCheck={false} onChange={(css) => session.editCss(css)} />
     </div>
   </>;
 }
@@ -72,7 +72,7 @@ function Stage({ session }: { session: Session }) {
   }, []);
   return <main className="stage" ref={stage}>
     <div style={{ width: 1920 * scale, height: 2160 * scale }}>
-      <iframe title="Theme preview. Click a part to edit it." src="/frame" ref={session.preview.attach}
+      <iframe title="Theme preview. Click a part to edit it." src={`/theme/${session.config.name}/frame`} ref={session.preview.attach}
         onLoad={session.frameLoaded} style={{ transform: `scale(${scale})` }} />
     </div>
   </main>;
@@ -80,17 +80,19 @@ function Stage({ session }: { session: Session }) {
 
 export function ThemeEditor({ session }: { session: Session }) {
   useSyncExternalStore(session.subscribe, session.snapshot);
+  useEffect(() => { session.open(); return () => session.close(); }, [session]);
   const { advanced, status, missing } = session;
   return <div className={advanced ? 'editor advanced' : 'editor'}>
     <aside className="panel">
       <div>
         <header className="row">
           <Heading level={1}>{session.config.name}</Heading>
-          <Button size="sm" label="Undo" isDisabled={!session.canUndo} onClick={session.undo} />
+          <Button size="sm" label="Undo" isDisabled={!session.canUndo && !session.refused} onClick={session.undo} />
         </header>
         <div role="status" data-testid="status"><Text size="sm" color="secondary">{status.bad ? '' : status.text}</Text></div>
       </div>
-      {status.bad && <Banner status="error" title={status.text} />}
+      {status.bad && <Banner status="error" title={status.text}
+        endContent={session.conflict && <Button size="sm" label="Save mine" onClick={session.replaceFile} />} />}
       {missing.length > 0 && <Banner status="error" title={`Not found in the theme's folder: ${missing.join(', ')}`}
         description="Recording will fail until this is fixed." />}
       {advanced ? <Advanced session={session} /> : <Simple session={session} />}

@@ -1,7 +1,7 @@
-"""The local web server behind `showrunner app` and `showrunner theme edit`.
+"""The local web server behind `showrunner app`.
 
-Both serve the page built into showrunner/ui/, on this machine only. Every request is checked
-here before a screen's own `get` or `post` sees it, because other websites open in the same
+It serves the page built into showrunner/ui/, on this machine only. Every request is checked
+here before the app's own `get` or `post` sees it, because other websites open in the same
 browser can reach localhost too.
 """
 import json
@@ -56,7 +56,7 @@ def parse_range(header: str | None, size: int) -> tuple[int, int] | None:
 
 
 class Handler(SimpleHTTPRequestHandler):
-    subject: Path  # what the screen works on, for error messages
+    subject: Path  # what the request is about, for error messages
 
     def get(self, path: str) -> None:
         raise NotImplementedError
@@ -101,7 +101,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def body(self) -> dict:
         size = int(self.headers.get("Content-Length", 0))
-        if not 0 < size <= MAX_BODY:
+        if size > MAX_BODY:
+            raise ValueError(f"too big to save: the most is {MAX_BODY // 1000} KB")
+        if size <= 0:
             raise ValueError("bad request size")
         return json.loads(self.rfile.read(size))
 

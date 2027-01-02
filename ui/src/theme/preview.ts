@@ -72,7 +72,7 @@ export class Preview {
     if (!this.ready) return;
     const old = this.doc.getElementById('theme')!, link = this.doc.createElement('link');
     link.rel = 'stylesheet';
-    link.href = `/v/${version.replace(/\W/g, '')}/theme.css`;
+    link.href = `v/${version.replace(/\W/g, '')}/theme.css`;
     link.onload = link.onerror = () => { old.remove(); done(); this.doc.fonts.ready.then(() => this.outline()); };
     old.removeAttribute('id');
     link.id = 'theme';
