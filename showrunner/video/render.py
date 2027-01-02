@@ -53,7 +53,8 @@ class Overlay:
     """A PNG shown from `start` to `end` (capture clock), centred, `bottom` px from the bottom.
 
     If `animated`, `path` is a video with transparency instead. It plays from `start`, and its
-    last frame is held until `end`.
+    last frame is held until `end`. If `closes`, it stays until the video's last frame, as `end`
+    can round to a frame before that.
     """
     path: Path
     start: float
@@ -62,6 +63,7 @@ class Overlay:
     fade_in: float = 0.0
     fade_out: float = 0.0
     animated: bool = False
+    closes: bool = False
 
 
 def _zoom_filter(zooms: Sequence[Zoom], trim_start: float, fps: int) -> str:
@@ -97,8 +99,10 @@ def _video_graph(zooms: Sequence[Zoom], overlays: Sequence[Overlay], first_input
         if o.fade_out:
             chain += f",fade=t=out:st={max(0.0, length - o.fade_out):.3f}:d={o.fade_out}:alpha=1"
         parts.append(f"[{first_input + i}:v]{chain},setpts=PTS+{start:.3f}/TB[o{i}]")
-        parts.append(f"[v{i}][o{i}]overlay=x=(W-w)/2:y=H-h-{o.bottom}:eof_action=pass"
-                     f":enable='gte(t,{start:.3f})*lt(t,{start + length:.3f})'[v{i + 1}]")
+        until = "" if o.closes else f"*lt(t,{start + length:.3f})"
+        parts.append(f"[v{i}][o{i}]overlay=x=(W-w)/2:y=H-h-{o.bottom}"
+                     f":eof_action={'repeat' if o.closes else 'pass'}"
+                     f":enable='gte(t,{start:.3f}){until}'[v{i + 1}]")
     parts.append(f"[v{len(overlays)}]format=yuv420p[vout]")
     return parts
 
