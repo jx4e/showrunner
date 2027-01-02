@@ -95,11 +95,13 @@ A demo defines:
 
 Inside `run`, `demo.zoom(locator)` and `demo.zoom_out()` move the camera, and `demo.title("Heading", "Subtitle")` shows a full-screen card. The card is one kind of slide: `demo.slide("title", heading="Heading", subtitle="Subtitle")` does the same. Both take `seconds=` (2.5 unless set), or `key=` to speak a narration line over the slide.
 
+A slide that builds up in steps, such as one bullet at a time, spreads them evenly over the narration line, or over the slide's own length if nothing is spoken, and leaves the last a second to be read where it can. To time some of them yourself, pass `steps=`, in seconds from the slide's start: `steps=[None, None, 4]` sets the third, and the others are still spread around it. The title card has no steps. A time that is out of order or past the slide's end, or more times than there are steps, stops the recording as that slide starts.
+
 See [`showrunner/skill/example_demo.py`](showrunner/skill/example_demo.py), and [`showrunner/skill/SKILL.md`](showrunner/skill/SKILL.md) for the full rules.
 
 ## Edits
 
-You can change a slide's text, a caption's wording or a zoom without touching the demo script or recording again. Write the changes in `~/.showrunner/demos/<name>.edits.json`, beside the script, then run `showrunner render <name>` (with `--dry-run` for the dry run's video). Both `render` and `record` apply the file, to dry and real videos alike. The kept recording isn't changed, so deleting an edit undoes it.
+You can change a slide's text or the timing of its steps, a caption's wording or a zoom without touching the demo script or recording again. Write the changes in `~/.showrunner/demos/<name>.edits.json`, beside the script, then run `showrunner render <name>` (with `--dry-run` for the dry run's video). Both `render` and `record` apply the file, to dry and real videos alike. The kept recording isn't changed, so deleting an edit undoes it.
 
 `showrunner timeline <name>` prints what there is to edit. Lines are timed from the start of the video, and the slides and zooms under each from the start of their line:
 
@@ -124,7 +126,7 @@ An edits file can have any of these:
 
 - **References.** `count/zoom2` is the second zoom after the line `count` starts and before the next line does. `(start)` is the time before the first line. A slide with a line spoken over it belongs to that line.
 - **`captions`** changes what is shown, not what is said. `""` shows none for that line.
-- **`slides`** changes only the settings you give. `component` is the kind of slide, as `timeline` shows it.
+- **`slides`** changes only the settings you give. `component` is the kind of slide, as `timeline` shows it. `steps` replaces the times set for the slide's [steps](#demo-files), for example `"steps": [null, null, 4]`, and `[]` clears them so that all are spread over the line. `settings` can then be left out.
 - **`zooms`** takes any of these for each zoom, or only `"remove": true`:
   - `line` and `offset`: when it starts, in seconds after that line does. Without `line` it stays with its own line, and without `offset` it starts as the line does.
   - `seconds`: how long it takes to move.
@@ -133,7 +135,7 @@ An edits file can have any of these:
 
 Every slide returns the camera to the whole page. If a zoom starts while another is still moving, it takes over from where that one got to.
 
-Edits follow their narration line when you record again and its timing changes. If one no longer fits, because its line is gone or too short, or a slide covers the app at that moment, it is skipped with a warning and the video is still made. A mistake in the file, such as a misspelled field, stops the command before it does anything. An edit to `count/zoom1` applies to whatever is now the first zoom after `count`, so check `timeline` after changing the script.
+Edits follow their narration line when you record again and its timing changes. If one no longer fits, because its line is gone or too short, a step is set past the end of its slide, or a slide covers the app at that moment, it is skipped with a warning and the video is still made. So is a video whose slide has fewer steps than `steps` gives times for: the extra times are ignored, with a warning. A mistake in the file, such as a misspelled field, stops the command before it does anything. An edit to `count/zoom1` applies to whatever is now the first zoom after `count`, so check `timeline` after changing the script.
 
 ## Themes
 
@@ -194,9 +196,11 @@ default = ""
 ```html
 <div id="o" class="card">
   <h1>${heading}</h1>
-  ${items.map((item, i) => html`<p style="animation-delay: ${i * 0.5}s">${item}</p>`)}
+  ${items.map((item, i) => html`<p style="animation-delay: ${step(i)}s">${item}</p>`)}
 </div>
 ```
+
+`step(i)` is when step `i` of the slide happens, counting from 0, in seconds from its start. The times are worked out from the narration whenever the video is built, by the rules in [`components/steps.py`](showrunner/components/steps.py). Give the animation the fill mode `both`, so that each step stays hidden until its turn.
 
 `component.css` loads before the theme's CSS, so use the theme's variables and let themes override it. Movement has to be CSS animations. A kept recording stores only a slide's settings, so after changing a component, `showrunner render` is enough to see it. More in [`components/__init__.py`](showrunner/components/__init__.py).
 

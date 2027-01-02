@@ -5,14 +5,15 @@ nothing here blocks outside Playwright while the screencast is running. Every
 wait goes through `page.wait_for_timeout`: a plain `time.sleep` would starve
 Playwright's event loop and freeze frames in the video.
 """
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
 from playwright.sync_api import Locator, Page
 
 from .capture import Capture
-from ..components.component import find_component
+from ..components.component import Component, ComponentError, find_component
+from ..components.steps import check_set_times, fit
 from ..video.overlays import FADE, Slide
 from ..video.render import HEIGHT, WIDTH, View, Zoom
 
@@ -60,11 +61,9 @@ class Demo:
     @contextmanager
     def voiceover(self, key: str, pad: float = DEFAULT_PAD) -> Iterator[float]:
         """Start line `key` now, run the block, then wait out the rest of the line + pad."""
-        if key not in self._lines:
-            raise NarrationError(f"unknown narration key {key!r}")
+        duration = self._duration(key)
         if key in self.spoken:
             raise NarrationError(f"narration key {key!r} spoken twice")
-        _, duration = self._lines[key]
         start = self._capture.elapsed()
         if self.first_cue_at is None:
             self.first_cue_at = start
@@ -74,19 +73,32 @@ class Demo:
         if remaining > 0:
             self.page.wait_for_timeout(remaining * 1000)
 
+    def _duration(self, key: str) -> float:
+        if key not in self._lines:
+            raise NarrationError(f"unknown narration key {key!r}")
+        return self._lines[key][1]
+
     def title(self, heading: str, subtitle: str = "", seconds: float = 2.5,
               key: str | None = None) -> None:
         """Show a title card: a `slide` with the "title" component."""
         self.slide("title", seconds=seconds, key=key, heading=heading, subtitle=subtitle or "")
 
     def slide(self, component: str, /, *, seconds: float = 2.5, key: str | None = None,
-              **settings) -> None:
+              steps: Sequence[float | None] = (), **settings) -> None:
         """Cover the app with a slide for `seconds`, or while line `key` is spoken.
 
         `component` is a folder in showrunner/components/, and `settings` are the ones it lists.
         Any zoom is reset behind the slide. Call it between voiceover blocks.
+
+        A slide that builds up in steps, such as one bullet at a time, spreads them over the line.
+        To time some yourself, give `steps` in seconds from the slide's start: [None, None, 4]
+        sets the third. None, or leaving out the last ones, still spreads those.
         """
-        settings = find_component(component).check(settings)
+        found = find_component(component)
+        settings, steps = found.check(settings), check_set_times(steps)
+        if steps:
+            self._check_steps(found, settings, steps,
+                              seconds if key is None else self._duration(key) + DEFAULT_PAD)
         start = self._capture.elapsed()
         if self.first_cue_at is None:
             self.first_cue_at = start
@@ -97,7 +109,23 @@ class Demo:
                 pass
         else:
             self.pause(seconds)
-        self.slides.append(Slide(component, settings, start, self._capture.elapsed()))
+        self.slides.append(Slide(component, settings, start, self._capture.elapsed(), steps))
+
+    def _check_steps(self, component: Component, settings: dict, steps: list[float | None],
+                     length: float) -> None:
+        """Stop before the slide if `steps` can't be right, not when the video is built.
+
+        Counting a slide's steps needs JavaScript that an app's page may forbid, so it is done on
+        a blank page that the recording doesn't see.
+        """
+        context = self.page.context.browser.new_context()
+        try:
+            count = component.count_steps(context.new_page(), settings)
+        finally:
+            context.close()
+        _, wrong = fit(steps, length, count)
+        if wrong:
+            raise ComponentError(f"{component.name!r} slide: {'; '.join(wrong)}")
 
     def zoom(self, locator: Locator, scale: float | None = None, ms: int = 700) -> None:
         """Move in on the element and stay there until `zoom_out`, a new `zoom` or a slide.

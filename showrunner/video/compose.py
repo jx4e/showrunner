@@ -13,7 +13,8 @@ def compose(browser: Browser, work: Path, recording: Recording, theme: Theme, ou
     captions = caption_cues([(x.key, x.text) for x in recording.lines],
                             {x.key: (x.start, x.duration) for x in recording.lines}
                             ) if recording.captions else []
-    overlays = render_overlays(browser, work, recording.slides, captions, recording.end, theme)
+    overlays = render_overlays(browser, work, recording.slides, captions, recording.end, theme,
+                               [(x.start, x.duration) for x in recording.lines])
     cues = [Cue(x.audio, x.start) for x in recording.lines if x.audio is not None]
     return mux(recording.raw, cues, out, trim_start=recording.trim_start,
                zooms=recording.zooms, overlays=overlays)

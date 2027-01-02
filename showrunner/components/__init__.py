@@ -1,7 +1,8 @@
 """Slide components: one folder each, holding what the slide looks like and its settings.
 
 - settings.toml: the settings a demo can pass. Each has a `type` (see component.TYPES), and a
-  `default` unless it is required. The names seconds, key and html are taken.
+  `default` unless it is required. The names seconds, key, steps, step and html are
+  taken.
 - component.html: the markup, where ${ } holds a JavaScript expression that can use the settings
   by name. Values are escaped. For markup inside an expression, such as one element per item of
   a list, write html`...`. A dict is an object whose keys stay in the demo's order, so
@@ -12,6 +13,22 @@
   variables, and themes can restyle it.
 
 The expressions run once, before the slide is drawn, and only their result is kept. So movement
-has to come from CSS, which video/animation.py can film: to reveal steps in order, give each its
-own animation-delay. Anything random or read from the clock would change with every render.
+has to come from CSS, which video/animation.py can film. Anything random or read from the clock
+would change with every render.
+
+To build a slide up in steps, ask `step(i)` when step i happens, counting from 0. It gives seconds
+from the slide's start, for an animation-delay:
+
+    <div id="o" class="card">
+      ${items.map((item, i) => html`<p style="animation-delay: ${step(i)}s">${item}</p>`)}
+    </div>
+
+    @keyframes appear { from { opacity: 0 } }
+    .card p { animation: appear .4s both; }
+
+`both` hides each one until its turn. The slide has as many steps as the highest i asked for, so
+nothing else has to say how many there are. Things that share an i happen together, such as a
+diagram's box and the arrow to it, and a chart's bars can each use their place in
+Object.entries(data). It is a number, so step(i) + 0.2 works too. By default the steps are spread
+over the narration, and a demo can set their times: see steps.py.
 """

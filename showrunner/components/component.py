@@ -1,6 +1,7 @@
 """Finding a slide component, checking the settings a demo gives it, and filling in its HTML."""
 import json
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -61,13 +62,21 @@ class Component:
             checked[name] = plain
         return checked
 
-    def fill(self, page: Page, given: dict) -> str:
-        """The slide's HTML. Any `page` will do: it only lends its JavaScript."""
+    def fill(self, page: Page, given: dict, times: Sequence[float] = ()) -> str:
+        """The slide's HTML, with its steps at `times`. Any `page` will do that allows eval: it
+        only lends its JavaScript."""
+        return self._fill(page, given, times)[0]
+
+    def count_steps(self, page: Page, given: dict) -> int:
+        """How many steps the slide has, which only filling in its HTML can tell."""
+        return self._fill(page, given, ())[1]
+
+    def _fill(self, page: Page, given: dict, times: Sequence[float]) -> tuple[str, int]:
         defaults = {name: x["default"] for name, x in self.settings.items() if "default" in x}
         source = self.html.read_text(encoding="utf-8")
         try:
             settings = {name: _in_pairs(x) for name, x in (defaults | self.check(given)).items()}
-            return page.evaluate(FILL_JS.read_text(), [source, settings])
+            return tuple(page.evaluate(FILL_JS.read_text(), [source, settings, list(times)]))
         except Error as e:
             raise ComponentError(f"{self.html} can't be filled in: "
                                  f"{e.message.splitlines()[0]}") from e

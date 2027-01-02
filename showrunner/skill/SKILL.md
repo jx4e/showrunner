@@ -89,8 +89,11 @@ Visual helpers:
   doesn't move the camera, so zoom again after you scroll.
 - `title(heading, subtitle="", seconds=2.5, key=None)`: full-screen card. Pass `key` to speak
   that narration line over the card. Call it in `run`, between `voiceover` blocks, never in `setup`.
-- `slide(component, seconds=2.5, key=None, **settings)`: the general form of `title`, which is
-  `slide("title", heading=..., subtitle=...)`. `"title"` is the only component so far.
+- `slide(component, seconds=2.5, key=None, steps=(), **settings)`: the general form of `title`, which is
+  `slide("title", heading=..., subtitle=...)`. `"title"` is the only component so far. A slide that
+  builds up in steps spreads them over its line by itself. Set times only when one has to match a
+  word: `steps=[None, None, 4]` puts the third 4 s after the slide starts and spreads the rest.
+  Real lines differ in length from a dry run's, so a time near the end can stop the real run.
 - Captions are added to every line automatically, along the bottom of the video.
 
 ## Themes
@@ -118,7 +121,7 @@ and edit themes themselves, in `showrunner app` under Themes. To make one:
 
 ## Small changes to a finished video
 
-To reword a caption or a slide, or to change, add or remove a zoom, don't record again. Put the change in
+To reword a caption or a slide, to retime a slide's steps, or to change, add or remove a zoom, don't record again. Put the change in
 `~/.showrunner/demos/<name>.edits.json` and run `showrunner render <name>` (`--dry-run` for the dry
 run's video): free, and the app needn't be running.
 
@@ -138,6 +141,7 @@ run's video): free, and the app needn't be running.
    page, and can't be given at `scale` 1. When you raise `scale` a lot, give `x` and `y` too: the
    recording doesn't know what the zoom was for, so the element can end up outside the view. An added zoom
    stays until the next zoom or slide, so add one with `"scale": 1` to go back out.
+   A slide also takes `"steps": [null, null, 4]` to set when its steps happen, or `[]` to clear set times.
 3. Render, and read any `skipped an edit` warning: that edit had nothing to act on. Then check the contact sheet.
 
 Captions only change what is shown; for different speech, edit NARRATION and record again. The file
@@ -262,8 +266,9 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | Video much longer than intended | Narration over budget (2.6 words/s) or long pauses. Cut words first |
 | `no kept recording` / `has only a dry-run recording` / `different version of showrunner` from `render` | Nothing usable to rebuild from: follow the message (add or drop `--dry-run`), or `record` again. `render` can't pick up edits to the demo script either |
 | `no slide component ...` / `slide has no setting ...` / `slide needs ...` / `... must be text` | A `demo.slide` or `demo.title` call is wrong: the message names the valid choices |
-| `skipped an edit in ...` | The narration line, slide or zoom it names isn't in this recording, or the time is too late or under a slide. Run `showrunner timeline <name>` and fix or remove the edit |
+| `skipped an edit in ...` | The narration line, slide or zoom it names isn't in this recording, or the time is too late or under a slide, or a step is past its slide's end. Run `showrunner timeline <name>` and fix or remove the edit |
 | `... .edits.json: ...` and nothing was made | A mistake in the edits file: the message names the entry and what is allowed |
+| `... slide: step N is set to ...` / `steps is a list of N ...` / `steps: number N ...` | The `steps` of that `demo.slide` are past its end, more than it has, or out of order. Fix or leave out the time; the rest are spread |
 | `no theme ...` / `theme ... couldn't load` | Wrong theme name, or `theme.css` points at a font or image that isn't in its folder |
 | Long silence in the final | A slow step without narration over it; extend the line covering it |
 | Credits burned during iteration | Ran without `--dry-run` before the dry run looked right |

@@ -168,6 +168,23 @@ def test_reports_an_edit_with_nothing_to_act_on(tmp_path, capsys, content, name,
     assert name in err and missing in err and str(found.path) in err and err.count("\n") == 1
 
 
+def test_set_times_of_steps_can_be_changed_and_cleared(tmp_path):
+    timed = Slide("title", {"heading": "Middle", "subtitle": ""}, 6.0, 7.9, [0, 1])
+    recording = made(slides=[timed])
+
+    def steps(**change):
+        result = apply(recording, edit(
+            tmp_path, slides={"a/slide1": {"component": "title", **change}}))
+        shown = [x for x in describe(recording, result).splitlines() if "a/slide1" in x]
+        return result.recording.slides[0].steps, shown[0].split("1.90 s")[1], result.skipped
+
+    assert steps(settings={"heading": "New"}) == ([0, 1], ", steps [0, 1] [edited]", [])
+    assert steps(steps=[None, 1.5]) == ([None, 1.5], ", steps [null, 1.5] [edited]", [])
+    assert steps(steps=[]) == ([], " [edited]", [])
+    assert steps(steps=[0, 5]) == ([0, 1], ", steps [0, 1]", [
+        "slide 'a/slide1': step 2 is set to 5 s, but the slide lasts 1.90 s"])
+
+
 def test_reports_a_position_for_a_zoom_that_shows_the_whole_page(tmp_path):
     recording = made(zooms=[Zoom(3.5, 0.7, IN), Zoom(5.0, 0.5, View())])
     result = apply(recording, edit(tmp_path, zooms={"a/zoom2": {"x": 300}}))
@@ -203,7 +220,9 @@ TITLE = '"component": "title"'
     ('{"slides": {"slide1": {}}}', "'slide1' isn't a slide"),
     ('{"slides": {"a/zoom1": {}}}', "'a/zoom1' isn't a slide"),
     ('{"slides": {"a/slide1": {"settings": {"heading": "x"}}}}', "needs 'component'"),
-    (f'{{"slides": {{"a/slide1": {{{TITLE}}}}}}}', "needs 'settings'"),
+    (f'{{"slides": {{"a/slide1": {{{TITLE}}}}}}}', "needs 'settings' or 'steps'"),
+    (f'{{"slides": {{"a/slide1": {{{TITLE}, "steps": 2}}}}}}', "steps must be a list"),
+    (f'{{"slides": {{"a/slide1": {{{TITLE}, "steps": [null, -1]}}}}}}', "number 2 must be seconds"),
     (f'{{"slides": {{"a/slide1": {{{TITLE}, "settings": {{"headng": "x"}}}}}}}}',
      "no setting 'headng'"),
     (f'{{"slides": {{"a/slide1": {{{TITLE}, "settings": {{"heading": 5}}}}}}}}',

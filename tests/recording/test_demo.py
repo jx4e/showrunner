@@ -164,7 +164,8 @@ def test_slide_is_what_title_calls():
 def test_bad_slide_fails_at_the_call():
     demo = make_demo()
     for call in (lambda: demo.slide("nope"), lambda: demo.slide("title"), lambda: demo.title(5),
-                 lambda: demo.slide("title", heading="Hi", color="red")):
+                 lambda: demo.slide("title", heading="Hi", color="red"),
+                 lambda: demo.slide("title", heading="Hi", steps=[2, 1])):
         with pytest.raises(ComponentError):
             call()
     assert demo.slides == [] and demo.first_cue_at is None and demo.page.waits == []
