@@ -1,8 +1,8 @@
 """Slide components: one folder each, holding what the slide looks like and its settings.
 
 - settings.toml: the settings a demo can pass. Each has a `type` (see component.TYPES), and a
-  `default` unless it is required. The names seconds, key, steps, step and html are
-  taken.
+  `default` unless it is required. The names seconds, key, steps, step, html,
+  end, ems and refuse are taken.
 - component.html: the markup, where ${ } holds a JavaScript expression that can use the settings
   by name. Values are escaped. For markup inside an expression, such as one element per item of
   a list, write html`...`. A dict is an object whose keys stay in the demo's order, so
@@ -34,4 +34,11 @@ nothing else has to say how many there are. Things that share an i happen togeth
 diagram's box and the arrow to it, and a chart's bars can each use their place in
 Object.entries(data). It is a number, so step(i) + 0.2 works too. By default the steps are spread
 over the narration, and a demo can set their times: see steps.py.
+
+Three more things an expression can use:
+- `end`: when the slide ends, in seconds from its start, so that movement can be done by then.
+- `ems(text)`: how wide the text is at most, in font sizes, to choose a size that fits. The real
+  width isn't known yet, as the theme's font isn't loaded.
+- `refuse(why)`: stop the video with this message, for settings that have the right type but can't
+  be shown.
 """

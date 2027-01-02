@@ -97,20 +97,23 @@ Inside `run`, `demo.highlight(locator)` draws a ring around an element, and `dem
 
 `demo.zoom(locator)` and `demo.zoom_out()` move the camera, and `demo.title("Heading", "Subtitle")` shows a full-screen card. The card is one kind of slide: `demo.slide("title", heading="Heading", subtitle="Subtitle")` does the same. Both take `seconds=` (2.5 unless set), or `key=` to speak a narration line over the slide.
 
-Two more kinds say what the app can't show:
+Three more kinds say what the app can't show:
 
 ```python
 demo.slide("bullets", key="problem", heading="Exporting by hand",   # heading is optional
            items=["One download per client", "Rename every file", "Repeat each month"])
 demo.slide("number", key="result", value="$1,234.50", label="saved a month", count=True)
+demo.slide("chart", key="cost", type="bar", heading="Monthly cost",  # or type="line"
+           values={"Before": "$1,200", "After": "$300"})
 ```
 
 - **`bullets`** shows the items one at a time. About six short ones fit.
 - **`number`** shows `value` exactly as you write it. `count=True` makes it count up from 0 when it is one number, with any text before and after it, such as `"-12%"` or `"50x"`. Anything else, such as `"3 in 4"`, just appears. `label` is optional.
+- **`chart`** compares 2 to 8 values as bars that grow one at a time, or draws a line through 2 to 60 of them in order. Each is shown exactly as you write it, so write them all the same way: `"$1.2M"` beside `"$900K"` is refused, as is anything else that could be drawn wrongly. Zero is always on the scale, so a small change looks small. A line names all its points if they fit, usually up to six, or else its first and last, and its highest and lowest if they aren't too near those. It shows one series. Its color is the theme's `--accent`, or `--chart-color` if you set that.
 
-Both stay clear of the captions. If the text doesn't fit on the slide in your theme, making the video stops with an error, in a dry run too. The recording is kept, so you can shorten the text in an [edit](#edits) and run `showrunner render` instead of recording again.
+All three stay clear of the captions. If the text doesn't fit on the slide in your theme, making the video stops with an error, in a dry run too. The recording is kept, so you can shorten the text in an [edit](#edits) and run `showrunner render` instead of recording again.
 
-A slide that builds up in steps, such as one bullet at a time, spreads them evenly over the narration line, or over the slide's own length if nothing is spoken, and leaves the last a second to be read where it can. To time some of them yourself, pass `steps=`, in seconds from the slide's start: `steps=[None, None, 4]` sets the third, and the others are still spread around it. The title card has no steps. A `number` appears, and starts to count, at its first. A time that is out of order or past the slide's end, or more times than there are steps, stops the recording as that slide starts.
+A slide that builds up in steps, such as one bullet at a time, spreads them evenly over the narration line, or over the slide's own length if nothing is spoken, and leaves the last a second to be read where it can. To time some of them yourself, pass `steps=`, in seconds from the slide's start: `steps=[None, None, 4]` sets the third, and the others are still spread around it. The title card has no steps. A `number` appears, and starts to count, at its first. Each bar or point of a `chart` is a step. A time that is out of order or past the slide's end, or more times than there are steps, stops the recording as that slide starts.
 
 See [`showrunner/skill/example_demo.py`](showrunner/skill/example_demo.py), and [`showrunner/skill/SKILL.md`](showrunner/skill/SKILL.md) for the full rules.
 
@@ -241,7 +244,7 @@ default = ""
 </div>
 ```
 
-`step(i)` is when step `i` of the slide happens, counting from 0, in seconds from its start. The times are worked out from the narration whenever the video is built, by the rules in [`components/steps.py`](showrunner/components/steps.py). Give the animation the fill mode `both`, so that each step stays hidden until its turn. Add the attribute `data-fits` to an element whose text may be too long, and the video stops with an error if that text goes outside the slide's padding.
+`step(i)` is when step `i` of the slide happens, counting from 0, in seconds from its start. The times are worked out from the narration whenever the video is built, by the rules in [`components/steps.py`](showrunner/components/steps.py). Give the animation the fill mode `both`, so that each step stays hidden until its turn. `end` is when the slide ends, and `refuse("why")` stops the video for settings that can't be shown. Add the attribute `data-fits` to an element whose text may be too long, and the video stops with an error if that text goes outside the slide's padding.
 
 `component.css` loads before the theme's CSS, so use the theme's variables and let themes override it. Movement has to be CSS animations. A kept recording stores only a slide's settings, so after changing a component, `showrunner render` is enough to see it. More in [`components/__init__.py`](showrunner/components/__init__.py).
 

@@ -33,6 +33,7 @@
   --caption-radius: 12px;
   --ring-color: var(--accent);
   --click-color: var(--accent);
+  --chart-color: var(--accent);             /* a chart's bars or line */
 }
 
 .card, .caption { box-sizing: border-box; font-family: var(--font); color: var(--text); text-wrap: balance; }

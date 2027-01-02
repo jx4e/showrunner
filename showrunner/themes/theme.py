@@ -32,6 +32,7 @@ STARTER = """\
 
 /* To set one component apart, add any of these to the block above:
      --card-align (left, center, right)   --caption-radius   --ring-color   --click-color
+     --chart-color (the bars or line of a chart)
      --heading-, --subtitle- or --caption- followed by font, size, weight or color
 
    For a logo on title cards, add these:

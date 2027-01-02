@@ -139,7 +139,7 @@ def _slide_html(page: Page, component: Component, slide: Slide, number: int,
         print(f"showrunner: warning: slide {number} of the video ({slide.component!r}): {what}; "
               "ignored that", file=sys.stderr)
     return component.fill(page, slide.settings, step_times(
-        count, set_times, length, speech_over(slide.start, slide.end, spoken)))
+        count, set_times, length, speech_over(slide.start, slide.end, spoken)), length)
 
 
 def _check_fits(page: Page, work: Path, theme: Theme, body: str, slide: Slide, number: int,
