@@ -12,16 +12,17 @@ from urllib.parse import urlparse
 
 from . import paths
 from .components.component import ComponentError
-from .recording import runner, voiceover
+from .recording import edits, runner, voiceover
 from .recording.demo import AuthExpired, DevServerDown, NarrationError, RemoteURLRefused
 from .recording.saved import RecordingError
+from .recording.timeline import describe
 from .themes import theme as themes
-from .video.rebuild import rebuild
+from .video.rebuild import load_kept, rebuild
 from .web import ServerError
 
 KNOWN_ERRORS = (NarrationError, AuthExpired, RemoteURLRefused, DevServerDown,
                 voiceover.MissingSettings, themes.ThemeError, ComponentError, RecordingError,
-                ServerError)
+                edits.EditsError, ServerError)
 
 
 def _demo_path(name_or_path: str) -> Path:
@@ -62,8 +63,20 @@ def cmd_record(args) -> int:
 
 
 def cmd_render(args) -> int:
-    name = _demo_path(args.demo).resolve().stem  # the script itself isn't needed
-    print(rebuild(paths.MEDIA_DIR / "demos" / name, name, args.dry_run, args.theme))
+    script = _demo_path(args.demo).resolve()  # it isn't needed, but its edits are beside it
+    changes = edits.load(edits.file_for(script))
+    print(rebuild(paths.MEDIA_DIR / "demos" / script.stem, script.stem, args.dry_run, changes,
+                  args.theme))
+    return 0
+
+
+def cmd_timeline(args) -> int:
+    script = _demo_path(args.demo).resolve()
+    changes = edits.load(edits.file_for(script))
+    recording = load_kept(paths.MEDIA_DIR / "demos" / script.stem, script.stem, args.dry_run)
+    result = edits.apply(recording, changes)
+    print(describe(recording, result))
+    edits.warn(result, changes)
     return 0
 
 
@@ -306,6 +319,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dry-run", action="store_true", help="rebuild the dry run's video")
     p.add_argument("--theme", help="default: the theme it was recorded with")
     p.set_defaults(fn=cmd_render)
+
+    p = sub.add_parser("timeline", help="list what you can edit in a demo's last recording")
+    p.add_argument("demo", help="demo name or path, as for record; the script isn't run")
+    p.add_argument("--dry-run", action="store_true", help="list the dry run's recording")
+    p.set_defaults(fn=cmd_timeline)
 
     p = sub.add_parser("app", help="browse and play your videos in your browser")
     p.add_argument("--no-open", action="store_true", help="print the URL without opening it")

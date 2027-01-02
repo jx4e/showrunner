@@ -14,10 +14,9 @@ from playwright.sync_api import Locator, Page
 from .capture import Capture
 from ..components.component import find_component
 from ..video.overlays import FADE, Slide
-from ..video.render import View, Zoom
+from ..video.render import HEIGHT, WIDTH, View, Zoom
 
 DEFAULT_PAD = 0.25
-WIDTH, HEIGHT = 1920, 1080
 AUTO_ZOOM_MAX = 2.0  # capture is 2x, so this is the sharpest full zoom
 ZOOM_MARGIN = 60
 PULSE_SECONDS = 0.45  # as in cursor.js
@@ -128,10 +127,7 @@ class Demo:
 
     @staticmethod
     def _view_around(box: dict, width: float) -> View:
-        height = width * HEIGHT / WIDTH
-        x = box["x"] + box["width"] / 2 - width / 2
-        y = box["y"] + box["height"] / 2 - height / 2
-        return View(min(max(x, 0.0), WIDTH - width), min(max(y, 0.0), HEIGHT - height), width)
+        return View.around(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, width)
 
     def _keep_in_view(self, box: dict, ms: int = 500) -> None:
         """While zoomed in, pan if the element's center would be off camera."""

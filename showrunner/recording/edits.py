@@ -1,0 +1,352 @@
+"""A demo's edits: changes to its video, kept apart from the recording so they outlive it.
+
+They are in one optional file beside the demo's script, <name>.edits.json:
+
+    {
+      "captions": {"count": "Press it twice."},
+      "slides": {"(start)/slide1": {"component": "title", "settings": {"heading": "Hi"}}},
+      "zooms": {"count/zoom1": {"offset": 1.5, "scale": 1.5}, "count/zoom2": {"remove": true}},
+      "add_zooms": [{"line": "name", "offset": 0.5, "scale": 2, "x": 300, "y": 200}]
+    }
+
+There are no absolute times, as the next recording's will differ. A position is a narration line
+and an `offset` in seconds from its start. A slide or zoom in the recording is called after the
+last line to start before it and counted from there, so "count/zoom2" stays the same whatever is
+added to other lines. START stands for the time before the first line.
+
+`load` refuses a file with anything wrong in it, which needs no recording. `apply` skips an edit
+that is fine in itself but has nothing to act on in this recording, and says so.
+"""
+import json
+import re
+import sys
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+from ..components.component import ComponentError, find_component
+from ..video.overlays import FADE, Slide
+from ..video.render import HEIGHT, WIDTH, View, Zoom
+from .saved import Recording
+
+START = "(start)"
+ZOOM_SECONDS = 0.7  # as in Demo.zoom
+NUMBERS = {"offset": (0, 86400), "seconds": (0, 60), "scale": (1, 10),
+           "x": (0, WIDTH), "y": (0, HEIGHT)}  # field -> lowest and highest
+ZOOM_FIELDS = ("line", *NUMBERS)
+
+
+class EditsError(Exception):
+    """The edits file can't be read, or something in it is wrong."""
+
+
+class _Skip(Exception):
+    """This recording has nothing for the edit to act on. The message says what is missing."""
+
+
+@dataclass(frozen=True)
+class Edits:
+    """The file as it is written, once `load` has checked it."""
+    path: Path
+    captions: dict[str, str] = field(default_factory=dict)  # by narration key
+    slides: dict[str, dict] = field(default_factory=dict)  # by reference, as are zooms
+    zooms: dict[str, dict] = field(default_factory=dict)
+    add_zooms: list[dict] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Part:
+    """A slide or zoom, and what the edits did to it."""
+    line: str  # the narration key it comes after, or START
+    ref: str  # what the edits file calls it, or "" if it was added there
+    item: Slide | Zoom
+    change: str = ""  # or "edited", "added" or "removed"
+
+
+@dataclass(frozen=True)
+class Edited:
+    recording: Recording
+    parts: list[Part]  # including removed ones
+    skipped: list[str]
+
+
+def file_for(script: Path) -> Path:
+    return script.with_name(f"{script.stem}.edits.json")
+
+
+def load(path: Path) -> Edits:
+    """Read and check the whole file. No file means no edits."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_no_repeats)
+        _check_characters(data)
+        return _check(path, data)
+    except FileNotFoundError:
+        return Edits(path)
+    except EditsError as e:
+        raise EditsError(f"{path}: {e}") from None
+    except (OSError, ValueError, RecursionError) as e:
+        raise EditsError(f"can't read {path}: {e}") from None
+
+
+def _no_repeats(pairs: list[tuple[str, object]]) -> dict:
+    """JSON would keep only the last of two entries with one name, and lose the other."""
+    names = [name for name, _ in pairs]
+    for name in names:
+        if names.count(name) > 1:
+            raise EditsError(f"{name!r} is there twice; put both changes in one entry")
+    return dict(pairs)
+
+
+def _check_characters(data: object) -> None:
+    """JSON allows half of an emoji's two \\u escapes, which can't be drawn or printed."""
+    try:
+        json.dumps(data, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError as e:
+        raise EditsError(f"{e.object[e.start]!r} is only half of a character; "
+                         "write the whole character, or both of its \\u escapes") from None
+
+
+def _check(path: Path, data: object) -> Edits:
+    data = _object(data, "the file", ("captions", "slides", "zooms", "add_zooms"))
+    captions = _object(data.get("captions", {}), "captions")
+    for key, text in captions.items():
+        if not isinstance(text, str):
+            raise EditsError(f"captions: {key!r} must be text, got {text!r}")
+    slides = _object(data.get("slides", {}), "slides")
+    for ref, edit in slides.items():
+        _check_slide(_reference(ref, "slide"), edit)
+    zooms = _object(data.get("zooms", {}), "zooms")
+    for ref, edit in zooms.items():
+        where = _reference(ref, "zoom")
+        edit = _object(edit, where, (*ZOOM_FIELDS, "remove"))
+        if not edit:
+            raise EditsError(f"{where} doesn't say what to change")
+        if "remove" in edit and (edit["remove"] is not True or len(edit) > 1):
+            raise EditsError(f'{where}: to remove it, write only {{"remove": true}}')
+        _check_zoom(where, edit)
+    add_zooms = data.get("add_zooms", [])
+    if not isinstance(add_zooms, list):
+        raise EditsError(f"add_zooms must be a list [...], got {add_zooms!r}")
+    for i, edit in enumerate(add_zooms, start=1):
+        where = f"add_zooms number {i}"
+        edit = _object(edit, where, ZOOM_FIELDS)
+        for name in ("line", "scale"):
+            if name not in edit:
+                raise EditsError(f"{where} needs {name!r}")
+        _check_zoom(where, edit)
+    return Edits(path, captions, slides, zooms, add_zooms)
+
+
+def _object(value: object, where: str, fields: tuple[str, ...] | None = None) -> dict:
+    if not isinstance(value, dict):
+        raise EditsError(f"{where} must be an object {{...}}, got {value!r}")
+    for name in value:
+        if fields and name not in fields:
+            raise EditsError(f"{where} can't have {name!r}; choose from: {', '.join(fields)}")
+    return value
+
+
+def _reference(ref: str, kind: str) -> str:
+    if not re.fullmatch(rf".*/{kind}[1-9][0-9]*", ref, re.DOTALL):
+        raise EditsError(f"{kind}s: {ref!r} isn't a {kind}; write it like 'intro/{kind}1', "
+                         "as `showrunner timeline` prints it")
+    return f"{kind}s: {ref!r}"
+
+
+def _check_slide(where: str, edit: object) -> None:
+    """The edit names the component so that its settings can be checked before recording."""
+    edit = _object(edit, where, ("component", "settings"))
+    if not isinstance(edit.get("component"), str):
+        raise EditsError(f"{where} needs 'component', the kind of slide it is, such as \"title\"")
+    settings = _object(edit.get("settings", {}), f"{where}: settings")
+    if not settings:
+        raise EditsError(f"{where} needs 'settings' that say what to change")
+    try:
+        find_component(edit["component"]).check_some(settings)
+    except ComponentError as e:
+        raise EditsError(f"{where}: {e}") from None
+
+
+def _check_zoom(where: str, edit: dict) -> None:
+    if not isinstance(edit.get("line", ""), str):
+        raise EditsError(f"{where}: line must be a narration key, got {edit['line']!r}")
+    for name, (low, high) in NUMBERS.items():
+        value = edit.get(name, low)
+        if (not isinstance(value, (int, float)) or isinstance(value, bool)
+                or not low <= value <= high):  # refuses NaN too
+            raise EditsError(f"{where}: {name} must be a number from {low} to {high}, "
+                             f"got {value!r}")
+    if edit.get("scale") == 1 and edit.keys() & {"x", "y"}:
+        raise EditsError(f"{where}: x and y do nothing at scale 1, which is the whole page; "
+                         "leave them out or give a larger scale")
+
+
+def sections(recording: Recording) -> dict[str, tuple[float, float]]:
+    """The start and end of START and of each line, which lasts until the next one starts."""
+    lines = sorted(recording.lines, key=lambda x: x.start)
+    starts = [(START, recording.trim_start), *((x.key, x.start) for x in lines)]
+    ends = [*(x.start for x in lines), recording.end]
+    return {name: (start, end) for (name, start), end in zip(starts, ends)}
+
+
+def _find_parts(recording: Recording) -> dict[str, Part]:
+    """Every slide and zoom by reference.
+
+    They go by the order things happened in, never by how long they took, so recording again
+    gives the same references. The zoom out behind a slide isn't listed: see `_in_sequence`.
+    """
+    lines = sorted(recording.lines, key=lambda x: x.start)
+    resets = {Zoom(x.start + FADE, 0.0, View()) for x in recording.slides}
+    found: dict[str, Part] = {}
+    counts: dict[str, int] = {}
+
+    def add(kind: str, item: Slide | Zoom, before: list[str]) -> None:
+        line = before[-1] if before else START
+        counts[f"{line}/{kind}"] = n = counts.get(f"{line}/{kind}", 0) + 1
+        found[f"{line}/{kind}{n}"] = Part(line, f"{line}/{kind}{n}", item)
+
+    for slide in recording.slides:  # one with a line spoken over it starts just before that line
+        add("slide", slide, [x.key for x in lines if x.start < slide.end])
+    for zoom in recording.zooms:
+        if zoom not in resets:
+            add("zoom", zoom, [x.key for x in lines if x.start <= zoom.start])
+    return found
+
+
+def _find(parts: dict[str, Part], spans: dict[str, tuple[float, float]], ref: str) -> Part:
+    if ref in parts:
+        return parts[ref]
+    line, _, name = ref.rpartition("/")
+    if line not in spans:
+        raise _Skip(f"there is no narration line {line!r}")
+    raise _Skip(f"{line!r} has no {name}")
+
+
+def _aim(view: View) -> tuple[float, float]:
+    """Where to point a view of another size so that it still shows what `view` was for.
+
+    The recording doesn't say what that was. It is near the middle, unless the view was stopped
+    by an edge of the page: then it is somewhere towards that edge, so aim at the edge.
+    """
+    def along(start: float, size: float, page: float) -> float:
+        low, high = start == 0, start == page - size
+        if low == high:
+            return start + size / 2
+        return 0.0 if low else page
+
+    return along(view.x, view.width, WIDTH), along(view.y, view.height, HEIGHT)
+
+
+def _change_zoom(zoom: Zoom, line: str, edit: dict, recording: Recording,
+                 spans: dict[str, tuple[float, float]]) -> Zoom:
+    """`zoom`, which comes after `line`, with the fields that `edit` gives."""
+    start, view = zoom.start, zoom.view
+    if "line" in edit or "offset" in edit:
+        line, offset = edit.get("line", line), edit.get("offset", 0)
+        if line not in spans:
+            raise _Skip(f"there is no narration line {line!r}")
+        begins, ends = spans[line]
+        start = begins + offset
+        if start >= ends:
+            raise _Skip(f"offset {offset} is too late: {line!r} and what follows it last "
+                        f"{ends - begins:.2f} s")
+        if any(x.start <= start < x.end for x in recording.slides):
+            raise _Skip(f"a slide covers the app at offset {offset} from {line!r}")
+    if edit.keys() & {"scale", "x", "y"}:
+        x, y = _aim(view)
+        view = View.around(edit.get("x", x), edit.get("y", y),
+                           WIDTH / edit["scale"] if "scale" in edit else view.width)
+        if view == View() and edit.keys() & {"x", "y"}:
+            raise _Skip("x and y do nothing here, as it shows the whole page; "
+                        "give a scale above 1 too")
+    return Zoom(start, edit.get("seconds", zoom.duration), view)
+
+
+def _in_sequence(zooms: list[Zoom], slides: list[Slide]) -> list[Zoom]:
+    """Put zooms in an order the renderer can play, one at a time.
+
+    - Every slide puts the camera back to the whole page while it covers the app, as in a demo.
+    - A zoom that starts while the last one is still moving takes over from where that got to.
+    """
+    resets = [Zoom(min(x.start + FADE, x.end), 0.0, View()) for x in slides]
+    result: list[Zoom] = []
+    for zoom in sorted([*zooms, *resets], key=lambda x: x.start):
+        if result and result[-1].start + result[-1].duration > zoom.start:
+            last = result.pop()
+            result.append(_stop(last, result[-1].view if result else View(), zoom.start))
+        if zoom.view != (result[-1].view if result else View()):
+            result.append(zoom)
+    return result
+
+
+def _stop(zoom: Zoom, before: View, at: float) -> Zoom:
+    """End a zoom from the view `before` early, where it has got to by then."""
+    part = (at - zoom.start) / zoom.duration
+    part = part * part * (3 - 2 * part)  # eased as in render._zoom_filter
+    view = View(*(a + (b - a) * part for a, b in (
+        (before.x, zoom.view.x), (before.y, zoom.view.y), (before.width, zoom.view.width))))
+    return Zoom(zoom.start, at - zoom.start, view)
+
+
+def apply(recording: Recording, edits: Edits) -> Edited:
+    """Make the edits to a copy of `recording`. Skipped ones leave things as recorded."""
+    spans, parts, skipped = sections(recording), _find_parts(recording), []
+    lines = {x.key: x for x in recording.lines}
+    added = []
+
+    for key, text in edits.captions.items():
+        if key not in lines:
+            skipped.append(f"caption {key!r}: there is no narration line {key!r}")
+        elif not recording.captions:
+            skipped.append(f"caption {key!r}: this demo has captions turned off")
+        else:
+            lines[key] = replace(lines[key], text=text)
+
+    for ref, edit in edits.slides.items():
+        try:
+            part = _find(parts, spans, ref)
+            slide = part.item
+            if slide.component != edit["component"]:
+                raise _Skip(f"it is a {slide.component!r} slide, not {edit['component']!r}")
+            slide = replace(slide, settings={**slide.settings, **edit["settings"]})
+            parts[ref] = replace(part, item=slide, change="edited")
+        except _Skip as e:
+            skipped.append(f"slide {ref!r}: {e}")
+
+    for ref, edit in edits.zooms.items():
+        try:
+            part = _find(parts, spans, ref)
+            if "remove" in edit:
+                parts[ref] = replace(part, change="removed")
+            else:
+                zoom = _change_zoom(part.item, part.line, edit, recording, spans)
+                parts[ref] = Part(edit.get("line", part.line), ref, zoom, "edited")
+        except _Skip as e:
+            skipped.append(f"zoom {ref!r}: {e}")
+    for i, edit in enumerate(edits.add_zooms, start=1):
+        try:
+            zoom = _change_zoom(Zoom(0.0, ZOOM_SECONDS, View()), edit["line"],
+                                {"offset": 0, **edit}, recording, spans)
+            added.append(Part(edit["line"], "", zoom, "added"))
+        except _Skip as e:
+            skipped.append(f"add_zooms number {i}: {e}")
+
+    everything = [*parts.values(), *added]
+    slides = [x.item for x in everything if isinstance(x.item, Slide)]
+    zooms = recording.zooms
+    if any(x.change for x in everything if isinstance(x.item, Zoom)):
+        zooms = _in_sequence([x.item for x in everything
+                              if isinstance(x.item, Zoom) and x.change != "removed"], slides)
+    return Edited(replace(recording, lines=list(lines.values()), slides=slides, zooms=zooms),
+                  everything, skipped)
+
+
+def warn(result: Edited, edits: Edits) -> None:
+    for what in result.skipped:
+        print(f"showrunner: warning: skipped an edit in {edits.path}: {what}", file=sys.stderr)
+
+
+def edited(recording: Recording, edits: Edits) -> Recording:
+    """What to build the video from. Edits that had to be skipped are reported on stderr."""
+    result = apply(recording, edits)
+    warn(result, edits)
+    return result.recording

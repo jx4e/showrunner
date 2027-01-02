@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+WIDTH, HEIGHT = 1920, 1080
 FPS = 30
 CRF = "23"
 PRESET = "medium"
@@ -22,6 +23,21 @@ class View:
     x: float = 0.0
     y: float = 0.0
     width: float = 1920.0
+
+    @property
+    def height(self) -> float:
+        return self.width * HEIGHT / WIDTH
+
+    @property
+    def center(self) -> tuple[float, float]:
+        return self.x + self.width / 2, self.y + self.height / 2
+
+    @classmethod
+    def around(cls, x: float, y: float, width: float) -> "View":
+        """Centred on a point, or as near as it can be without leaving the page."""
+        height = width * HEIGHT / WIDTH
+        return cls(min(max(x - width / 2, 0.0), WIDTH - width),
+                   min(max(y - height / 2, 0.0), HEIGHT - height), width)
 
 
 @dataclass(frozen=True)

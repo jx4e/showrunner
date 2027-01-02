@@ -1,0 +1,377 @@
+import json
+import random
+import subprocess
+
+import pytest
+from PIL import Image
+
+from showrunner import cli, paths
+from showrunner.recording import edits, runner, saved
+from showrunner.recording.edits import EditsError, apply, load
+from showrunner.recording.saved import Line, Recording
+from showrunner.recording.timeline import describe
+from showrunner.video.overlays import FADE, Slide
+from showrunner.video.render import View, Zoom
+
+IN = View(0, 0, 960)
+
+
+def slide(heading, start, end):
+    return Slide("title", {"heading": heading, "subtitle": ""}, start, end)
+
+
+def made(**changes):
+    """An opening card, line a (2 zooms), a silent card, line b, and a card that speaks line c."""
+    values = dict(
+        raw=None, trim_start=1.0, end=14.0,
+        lines=[Line("a", "Alpha.", 3.0, 2.0), Line("b", "Beta.", 8.0, 2.0),
+               Line("c", "Gamma.", 11.001, 2.0)],
+        slides=[slide("Open", 1.0, 2.9), slide("Middle", 6.0, 7.9), slide("Spoken", 11.0, 13.5)],
+        zooms=[Zoom(3.5, 0.7, IN), Zoom(5.0, 0.5, View(960, 540, 960)),
+               Zoom(6.0 + FADE, 0.0, View()), Zoom(9.0, 0.7, IN), Zoom(11.0 + FADE, 0.0, View())])
+    return Recording(**{**values, **changes})
+
+
+def edit(tmp_path, **content):
+    path = tmp_path / "shown.edits.json"
+    path.write_text(json.dumps(content))
+    return load(path)
+
+
+def refs(recording, kind):
+    return {x.ref: x.item for x in apply(recording, edits.Edits(None)).parts
+            if isinstance(x.item, kind)}
+
+
+def test_references_count_from_the_line_before():
+    recording = made()
+    assert {ref: x.settings["heading"] for ref, x in refs(recording, Slide).items()} == {
+        "(start)/slide1": "Open", "a/slide1": "Middle", "c/slide1": "Spoken"}
+    # the camera going back to the whole page behind a slide isn't a zoom of its own
+    assert refs(recording, Zoom) == {"a/zoom1": recording.zooms[0], "a/zoom2": recording.zooms[1],
+                                     "b/zoom1": recording.zooms[3]}
+    assert apply(recording, edits.Edits(None)).recording == recording
+
+
+def test_changes_only_what_is_asked(tmp_path):
+    recording = made()
+    result = apply(recording, edit(
+        tmp_path, captions={"b": "Better."},
+        slides={"a/slide1": {"component": "title", "settings": {"heading": "New"}}}))
+    assert not result.skipped
+    assert [x.text for x in result.recording.lines] == ["Alpha.", "Better.", "Gamma."]
+    assert [x.start for x in result.recording.lines] == [3.0, 8.0, 11.001]
+    assert [x.settings["heading"] for x in result.recording.slides] == ["Open", "New", "Spoken"]
+    assert result.recording.slides[1].settings["subtitle"] == ""
+    assert result.recording.zooms == recording.zooms
+    assert recording == made()
+
+
+def test_zooms_can_be_added_removed_moved_and_retimed(tmp_path):
+    result = apply(made(), edit(
+        tmp_path,
+        zooms={"a/zoom1": {"remove": True}, "a/zoom2": {"offset": 0.5, "seconds": 0.25},
+               "b/zoom1": {"scale": 4, "x": 1900}},
+        add_zooms=[{"line": "b", "offset": 2, "scale": 1},
+                   {"line": "a", "offset": 2, "scale": 2, "x": 960, "y": 540, "seconds": 0.1}]))
+    assert not result.skipped
+    assert result.recording.zooms == [
+        Zoom(3.5, 0.25, View(960, 540, 960)),
+        Zoom(5.0, 0.1, View(480, 270, 960)),
+        Zoom(6.0 + FADE, 0.0, View()),
+        Zoom(9.0, 0.7, View(1440, 0, 480)),  # kept on the page, and still at the top of it
+        Zoom(10.0, 0.7, View())]  # so the last slide has nothing to put back
+
+
+@pytest.mark.parametrize("target,width,expected", [
+    ((85, 120), 960, View(0, 0, 480)),  # all four corners, each with something close to it
+    ((1835, 120), 960, View(1440, 0, 480)),
+    ((85, 960), 960, View(0, 810, 480)),
+    ((1835, 960), 960, View(1440, 810, 480)),
+    ((1835, 540), 1100, View(1440, 405, 480)),  # only one edge
+    ((700, 500), 960, View(460, 365, 480)),  # no edge
+    ((960, 540), 1920, View(720, 405, 480)),  # the whole page, so every edge
+])
+def test_a_new_scale_keeps_what_the_zoom_was_showing(tmp_path, target, width, expected):
+    recording = made(zooms=[Zoom(3.5, 0.7, View.around(*target, width))])
+    result = apply(recording, edit(tmp_path, zooms={"a/zoom1": {"scale": 4}}))
+    assert result.recording.zooms[0].view == expected
+    assert expected.x <= target[0] <= expected.x + expected.width
+    assert expected.y <= target[1] <= expected.y + expected.height
+
+
+def test_moving_a_zoom_to_another_line(tmp_path):
+    result = apply(made(), edit(tmp_path, zooms={"a/zoom1": {"line": "b", "offset": 1.5},
+                                                 "b/zoom1": {"line": "a"}}))
+    assert result.recording.zooms == [
+        Zoom(3.0, 0.7, IN), Zoom(5.0, 0.5, View(960, 540, 960)), Zoom(6.0 + FADE, 0.0, View()),
+        Zoom(9.5, 0.7, IN), Zoom(11.0 + FADE, 0.0, View())]
+
+
+def test_a_zoom_takes_over_from_one_that_is_still_moving(tmp_path):
+    result = apply(made(zooms=[]), edit(tmp_path, add_zooms=[
+        {"line": "b", "offset": 1, "scale": 2, "x": 0, "y": 0, "seconds": 1},
+        {"line": "b", "offset": 1.5, "scale": 2, "x": 1920, "y": 1080, "seconds": 1}]))
+    assert result.recording.zooms == [
+        Zoom(9.0, 0.5, View(0, 0, 1440)),  # half way there
+        Zoom(9.5, 1, View(960, 540, 960)),
+        Zoom(11.0 + FADE, 0.0, View())]
+
+
+def test_a_zoom_that_runs_into_a_slide_is_reset_behind_it(tmp_path):
+    result = apply(made(zooms=[]), edit(tmp_path, add_zooms=[
+        {"line": "a", "offset": 2.8, "scale": 2, "x": 0, "y": 0, "seconds": 1}]))
+    first, reset = result.recording.zooms
+    assert first.start == pytest.approx(5.8) and first.duration == pytest.approx(0.5)
+    assert first.view.width == pytest.approx(1440) and reset == Zoom(6.0 + FADE, 0.0, View())
+
+
+def test_any_edits_leave_zooms_that_can_be_played(tmp_path):
+    rng = random.Random(5)
+    for _ in range(300):
+        zooms = [{"line": rng.choice("abc"), "offset": rng.choice([0, 0.5, rng.uniform(0, 4)]),
+                  "seconds": rng.choice([0, 0.7, rng.uniform(0, 3)]),
+                  "scale": rng.uniform(1, 10), "x": rng.uniform(0, 1920),
+                  "y": rng.uniform(0, 1080)} for _ in range(6)]
+        recording = apply(made(), edit(tmp_path, zooms={"a/zoom2": zooms.pop()},
+                                       add_zooms=zooms)).recording
+        for a, b in zip(recording.zooms, recording.zooms[1:]):
+            assert a.start + a.duration <= b.start + 1e-9
+        for z in recording.zooms:
+            assert z.view.x >= 0 and z.view.y >= 0 and z.duration >= 0
+            assert z.view.x + z.view.width <= 1920 + 1e-6
+            assert z.view.y + z.view.height <= 1080 + 1e-6
+        for s in recording.slides:
+            before = [z for z in recording.zooms if z.start <= s.start + FADE]
+            assert not before or before[-1].view == View()
+            assert not [z for z in recording.zooms if s.start + FADE < z.start < s.end]
+
+
+@pytest.mark.parametrize("content,name,missing", [
+    (dict(captions={"gone": "x"}), "caption 'gone'", "no narration line 'gone'"),
+    (dict(slides={"b/slide1": {"component": "title", "settings": {"heading": "x"}}}),
+     "slide 'b/slide1'", "'b' has no slide1"),
+    (dict(zooms={"gone/zoom1": {"remove": True}}), "zoom 'gone/zoom1'",
+     "no narration line 'gone'"),
+    (dict(zooms={"a/zoom3": {"remove": True}}), "zoom 'a/zoom3'", "'a' has no zoom3"),
+    (dict(zooms={"a/zoom1": {"line": "gone"}}), "zoom 'a/zoom1'", "no narration line 'gone'"),
+    (dict(zooms={"a/zoom1": {"offset": 9}}), "zoom 'a/zoom1'",
+     "'a' and what follows it last 5.00 s"),
+    (dict(add_zooms=[{"line": "a", "scale": 1, "offset": 3.5}]), "add_zooms number 1",
+     "a slide covers the app"),
+    (dict(add_zooms=[{"line": "c", "scale": 2, "offset": 3}]), "add_zooms number 1", "too late"),
+])
+def test_reports_an_edit_with_nothing_to_act_on(tmp_path, capsys, content, name, missing):
+    found = edit(tmp_path, **content)
+    assert edits.edited(made(), found) == made()
+    err = capsys.readouterr().err
+    assert name in err and missing in err and str(found.path) in err and err.count("\n") == 1
+
+
+def test_reports_a_position_for_a_zoom_that_shows_the_whole_page(tmp_path):
+    recording = made(zooms=[Zoom(3.5, 0.7, IN), Zoom(5.0, 0.5, View())])
+    result = apply(recording, edit(tmp_path, zooms={"a/zoom2": {"x": 300}}))
+    assert "zoom 'a/zoom2': x and y do nothing here" in result.skipped[0]
+    assert result.recording == recording and not any(x.change for x in result.parts)
+    result = apply(recording, edit(tmp_path, zooms={"a/zoom2": {"x": 600, "scale": 2}}))
+    assert not result.skipped and result.recording.zooms[1].view == View(120, 270, 960)
+
+
+def test_reports_edits_that_no_longer_fit_the_demo(tmp_path):
+    found = edit(tmp_path, captions={"a": "x"},
+                 slides={"a/slide1": {"component": "title", "settings": {"heading": "x"}}})
+    other = Slide("chart", {}, 6.0, 7.9)
+    result = apply(made(captions=False, slides=[slide("Open", 1.0, 2.9), other]), found)
+    assert "captions turned off" in result.skipped[0]
+    assert "it is a 'chart' slide, not 'title'" in result.skipped[1]
+    assert result.recording.slides[1] == other
+
+
+TITLE = '"component": "title"'
+
+
+@pytest.mark.parametrize("text,message", [
+    ("{", "can't read"),
+    ("[]", "the file must be an object"),
+    ('{"caption": {}}', "can't have 'caption'; choose from: captions, slides, zooms, add_zooms"),
+    ('{"captions": {"a": 5}}', "'a' must be text"),
+    ('{"captions": {"a": "x", "a": "y"}}', "'a' is there twice"),
+    (r'{"captions": {"a": "bad \ud83d here"}}', r"'\ud83d' is only half of a character"),
+    (f'{{"slides": {{"a/slide1": {{{TITLE}, "settings": {{"heading": "\\ude00"}}}}}}}}',
+     "only half of a character"),
+    (r'{"captions": {"\ud83d": "x"}}', "only half of a character"),
+    ('{"slides": {"slide1": {}}}', "'slide1' isn't a slide"),
+    ('{"slides": {"a/zoom1": {}}}', "'a/zoom1' isn't a slide"),
+    ('{"slides": {"a/slide1": {"settings": {"heading": "x"}}}}', "needs 'component'"),
+    (f'{{"slides": {{"a/slide1": {{{TITLE}}}}}}}', "needs 'settings'"),
+    (f'{{"slides": {{"a/slide1": {{{TITLE}, "settings": {{"headng": "x"}}}}}}}}',
+     "no setting 'headng'"),
+    (f'{{"slides": {{"a/slide1": {{{TITLE}, "settings": {{"heading": 5}}}}}}}}',
+     "heading must be text"),
+    ('{"slides": {"a/slide1": {"component": "nope", "settings": {"x": 1}}}}',
+     "no slide component 'nope'"),
+    ('{"zooms": {"a/zoom0": {"remove": true}}}', "isn't a zoom"),
+    ('{"zooms": {"a/zoom1": {}}}', "doesn't say what to change"),
+    ('{"zooms": {"a/zoom1": {"remove": false}}}', "to remove it"),
+    ('{"zooms": {"a/zoom1": {"remove": true, "offset": 1}}}', "to remove it"),
+    ('{"zooms": {"a/zoom1": {"start": 1}}}', "can't have 'start'"),
+    ('{"zooms": {"a/zoom1": {"offset": "1"}}}', "offset must be a number"),
+    ('{"zooms": {"a/zoom1": {"offset": -1}}}', "offset must be a number from 0"),
+    ('{"zooms": {"a/zoom1": {"scale": true}}}', "scale must be a number"),
+    ('{"zooms": {"a/zoom1": {"scale": 0.5}}}', "scale must be a number from 1 to 10"),
+    ('{"zooms": {"a/zoom1": {"x": NaN}}}', "x must be a number"),
+    ('{"zooms": {"a/zoom1": {"scale": 1, "x": 300}}}', "x and y do nothing at scale 1"),
+    ('{"add_zooms": [{"line": "a", "scale": 1.0, "y": 0}]}', "x and y do nothing at scale 1"),
+    ('{"zooms": {"a/zoom1": {"line": 1}}}', "line must be a narration key"),
+    ('{"add_zooms": {}}', "add_zooms must be a list"),
+    ('{"add_zooms": [{"line": "a"}]}', "add_zooms number 1 needs 'scale'"),
+    ('{"add_zooms": [{"line": "a", "scale": 2}, {"scale": 2}]}', "number 2 needs 'line'"),
+    ('{"add_zooms": [{"line": "a", "scale": 2, "remove": true}]}', "can't have 'remove'"),
+])
+def test_refuses_a_file_with_a_mistake_in_it(tmp_path, text, message):
+    path = tmp_path / "shown.edits.json"
+    path.write_text(text)
+    with pytest.raises(EditsError) as e:
+        load(path)
+    assert message in str(e.value) and str(path) in str(e.value)
+
+
+def test_reads_a_character_written_as_two_escapes(tmp_path):
+    path = tmp_path / "shown.edits.json"
+    path.write_text(r'{"captions": {"a": "\ud83d\ude00"}}')
+    assert load(path).captions == {"a": "\U0001f600"}
+
+
+def test_timeline_shows_references_times_and_edits(tmp_path):
+    result = apply(made(), edit(
+        tmp_path, captions={"b": "Better."}, zooms={"a/zoom1": {"remove": True},
+                                                   "a/zoom2": {"line": "b", "offset": 0.5}},
+        slides={"c/slide1": {"component": "title", "settings": {"heading": "New"}}},
+        add_zooms=[{"line": "b", "offset": 2, "scale": 1}]))
+    assert describe(made(), result).splitlines() == [
+        '   0.00  (start)',
+        '         +0.00  (start)/slide1: title {"heading": "Open", "subtitle": ""}, 1.90 s',
+        '   2.00  a: "Alpha.", 2.00 s',
+        '         +0.50  a/zoom1: scale 2, x 480, y 270, seconds 0.7 [removed]',
+        '         +3.00  a/slide1: title {"heading": "Middle", "subtitle": ""}, 1.90 s',
+        '   7.00  b: "Beta.", 2.00 s',
+        '         caption: "Better." [edited]',
+        '         +0.50  a/zoom2: scale 2, x 1440, y 810, seconds 0.5 [edited]',
+        '         +1.00  b/zoom1: scale 2, x 480, y 270, seconds 0.7',
+        '         +2.00  zoom: scale 1, x 960, y 540, seconds 0.7 [added]',
+        '  10.00  c: "Gamma.", 2.00 s',
+        '         +0.00  c/slide1: title {"heading": "New", "subtitle": ""}, 2.50 s [edited]']
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    for name in ("DEMOS_DIR", "THEMES_DIR", "MEDIA_DIR"):
+        monkeypatch.setattr(paths, name, tmp_path / name)
+    paths.DEMOS_DIR.mkdir()
+    theme = paths.THEMES_DIR / "boxes"
+    theme.mkdir(parents=True)
+    # a caption's width shows how long its text is
+    (theme / "theme.css").write_text(".caption { background: #0f0; color: #0f0; }")
+    return tmp_path
+
+
+@pytest.mark.parametrize("command", ["record", "render", "timeline"])
+def test_a_mistake_stops_every_command_before_it_starts(home, monkeypatch, capsys, command):
+    (paths.DEMOS_DIR / "shown.py").write_text("raise SystemExit('the script was run')")
+    (paths.DEMOS_DIR / "shown.edits.json").write_text('{"cuts": []}')
+    old = paths.MEDIA_DIR / "demos" / "shown" / "shown.dry.mp4"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"old")
+    monkeypatch.setattr(runner, "sync_playwright", lambda: pytest.fail("browser launched"))
+    assert cli.main([command, "shown", "--dry-run"]) == 2
+    out, err = capsys.readouterr()
+    assert not out and "can't have 'cuts'" in err and "Traceback" not in err
+    assert old.read_bytes() == b"old" and not (old.parent / "error.txt").exists()
+
+
+SCRIPT = """
+NARRATION = [("one", {first!r}), ("two", "Short."), ("three", "End.")]
+DEMO = {{"base_url": {url!r}, "theme": "boxes"}}
+def setup(demo):
+    demo.page.goto("/index.html")
+    demo.page.evaluate('''() => {{
+        document.body.innerHTML =
+            '<i id=dot style="position: absolute; left: 400px; top: 400px">.</i>';
+        document.documentElement.style.background =
+            'linear-gradient(90deg, red 50%, blue 50%)';
+    }}''')
+def run(demo):
+    demo.title("Hello", seconds=1)
+    for key in ("one", "two", "three"):
+        with demo.voiceover(key):
+            if key == "one":
+                demo.zoom(demo.page.locator("#dot"), ms=300)
+        demo.pause(0.5)
+"""
+
+
+def frame(video, at, tmp_path):
+    png = tmp_path / "frame.png"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.3f}", "-i", str(video),
+                    "-frames:v", "1", str(png)], check=True)
+    return Image.open(png).convert("RGB")
+
+
+def seen(video, recording, tmp_path):
+    """For each line, 0.8 s in: how wide its caption is, and the color on the left of the page."""
+    found = {}
+    for line in recording.lines:
+        image = frame(video, line.start - recording.trim_start + 0.8, tmp_path)
+        row = [image.getpixel((x, 1080 - 56 - 12)) for x in range(1920)]
+        r, _, b = image.getpixel((300, 200))
+        found[line.key] = (sum(g > 150 and r < 120 and b < 120 for r, g, b in row),
+                           "red" if r > b else "blue")
+    return found
+
+
+def test_edits_land_on_the_same_line_after_recording_again(home, site_url, capsys):
+    script, out_dir = paths.DEMOS_DIR / "shown.py", paths.MEDIA_DIR / "demos" / "shown"
+    video = out_dir / "shown.dry.mp4"
+
+    def record(first):
+        script.write_text(SCRIPT.format(first=first, url=site_url))
+        assert cli.main(["record", "shown", "--dry-run"]) == 0
+        recording = saved.load(out_dir / "recording.dry")
+        return recording, seen(video, recording, home)
+
+    def brightest_on_card():
+        return max(high for _, high in frame(video, 0.5, home).getextrema())
+
+    before, plain = record("Start here.")
+    assert brightest_on_card() > 200
+    assert {color for _, color in plain.values()} == {"red"}
+    assert plain["two"][0] < 300
+    (paths.DEMOS_DIR / "shown.edits.json").write_text(json.dumps({
+        "captions": {"two": "A good deal longer than it was before"},
+        "slides": {"(start)/slide1": {"component": "title", "settings": {"heading": ""}}},
+        "zooms": {"one/zoom1": {"line": "two", "offset": 0.1, "x": 1440, "y": 540}},
+        "add_zooms": [{"line": "three", "scale": 1, "seconds": 0.3}]}))
+
+    def check_edited(recording, found):
+        assert found["one"][1] == found["three"][1] == "red" and found["three"][0] < 300
+        assert found["two"][0] > 400 and found["two"][1] == "blue"
+        assert brightest_on_card() < 100  # no heading on it
+        assert recording.lines[1].text == "Short."  # kept as it was recorded
+        assert recording.slides[0].settings["heading"] == "Hello"
+        assert recording.zooms[0].start < recording.lines[1].start and len(recording.zooms) == 1
+
+    assert cli.main(["render", "shown", "--dry-run"]) == 0
+    check_edited(before, seen(video, before, home))
+    after, found = record("Start here, and this time take quite a lot longer about saying it.")
+    assert after.lines[1].start > before.lines[1].start + 2
+    check_edited(after, found)
+    assert "warning" not in capsys.readouterr().err
+
+    script.write_text(script.read_text().replace('"two"', '"new"'))
+    assert cli.main(["record", "shown", "--dry-run"]) == 0  # still builds the video
+    err = capsys.readouterr().err
+    assert err.count("no narration line 'two'") == 2 and video.exists()
+    assert cli.main(["timeline", "shown", "--dry-run"]) == 0
+    out, err = capsys.readouterr()
+    assert "new: " in out and "zoom: scale 1" in out and "[added]" in out
+    assert err.count("no narration line 'two'") == 2
