@@ -73,7 +73,7 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
 - `snapshot <profile|-> <url>`: prints the page's accessibility tree, for picking selectors, and saves a screenshot.
 - `record <name-or-path> [--dry-run] [--generate N]`: a bare name means `~/.showrunner/demos/<name>.py`.
   - **Dry-run first.** A real run prints how many characters were newly generated.
-  - `SHOWRUNNER_DRY_RUN=1` also forces a dry run.
+  - `SHOWRUNNER_DRY_RUN=1` also forces a dry run, here and in `render` and `timeline`.
   - `--generate` is only needed for [new wording](#new-wording) in the edits file.
 - `render <name-or-path> [--dry-run] [--theme NAME] [--generate N]`: rebuilds the mp4 from the last recording, replacing it. Doesn't need your app, its dev server or the demo script. It costs no credits, except for [new wording](#new-wording): then it stops and says how many characters that needs, and `--generate N` lets it generate up to that many.
   - `--dry-run` rebuilds the dry run's video.
@@ -193,12 +193,12 @@ showrunner: the new wording needs 68 characters of your ElevenLabs credits ('nam
 - `--generate 68` allows up to 68 characters. If it turns out to need more, it stops again. Audio that is already cached costs nothing and needs no `--generate`.
 - `timeline` shows the same cost, the new wording with its length, and where each line is in the video. Until the audio exists, the length is worked out from the number of words and marked `about`.
 - With `--dry-run`, nothing is ever generated and all new lengths are worked out like that.
-- If generating fails, the last video and the recording stay as they were, and lines that did get generated are kept in the cache.
+- If generating fails, in `render` or `record`, the last video and the recording stay as they were, and lines that did get generated are kept in the cache.
 - Deleting the edit brings back the recorded line for free.
 
 The rest of the video makes room for the new length, and stays in step:
 
-- **A shorter line** leaves a pause, which is taken out where nothing on screen moves. Clicks, typing, zooms, rings and a slide's own movement all stay, so a pause with something moving in it stays too. A blinking text cursor doesn't count.
+- **A shorter line** leaves a pause, which is taken out where nothing on screen moves. Clicks, typing, fades, zooms, rings and a slide's own movement all stay, so a pause with something moving in it stays too. A blinking text cursor doesn't count.
 - **A longer line** first runs on into the quiet time after it, up to a quarter of a second before the next line or slide. If that isn't enough, the picture is held still until the line is over, on the last moment before then when nothing moves. A slide that the line is spoken over simply stays for longer.
 - **If the picture is held for more than 3 seconds**, you get a warning. That is about eight words with not even the cursor moving, and looks as if the video has stopped. The limit is half a second if something was moving all along, such as a spinner. Use fewer words, or put the new ones in the demo script and record again.
 

@@ -1,4 +1,6 @@
 """Where time is added and taken out, for footage that moves when each test says so."""
+import subprocess
+
 import pytest
 
 from showrunner.recording import pacing
@@ -77,6 +79,20 @@ def test_quiet_time_that_was_cut_cannot_be_used(paced):
     assert result.clock.cuts == clock.cuts
 
 
+@pytest.mark.parametrize("changes", [
+    dict(lines=[Line("a", "Alpha.", 2.0, 2.0), Line("b", "Beta.", 5.0, 1.0),
+                Line("c", "Gamma.", 9.5, 0.5)]),
+    dict(lines=[Line("a", "Alpha.", 2.0, 2.0), Line("c", "Gamma.", 9.5, 0.5)],
+         slides=[Slide("title", {}, 5.0, 6.0)]),
+])
+def test_a_line_or_slide_that_is_cut_out_is_not_what_comes_next(paced, changes):
+    clock = Clock(((4.9, 6.1),))
+    result = paced(6.0, clock=clock, **changes)  # c starts 6.3 s after a, without the cut
+    assert result.clock == clock and not result.warnings
+    ((at, _),) = paced(7.0, clock=clock, **changes).clock.holds
+    assert at > 9
+
+
 @pytest.mark.parametrize("changes,at", [
     (dict(moving=[(6.5, 7.0)]), 6.4),
     (dict(zooms=[Zoom(6.3, 0.7, View(0, 0, 960))]), 6.2),
@@ -119,3 +135,27 @@ def test_the_last_line_can_go_on_past_the_end(paced):
 def test_a_line_that_is_cut_out_stays_out(paced):
     result = paced(9.0, clock=Clock(((2.0, 6.0),)))
     assert result.lines[0].duration == 4.0 and not result.clock.holds
+
+
+@pytest.mark.parametrize("blinking", ["", ",drawbox=x=100:y=100:w=2:h=40:color=black:t=fill:"
+                                      "enable='lt(mod(t,1),0.5)'"])
+def test_a_faint_slow_fade_is_neither_cut_nor_held(tmp_path, blinking):
+    """A light gray dialog fades in on a white page from 4 to 6 s, in steps too small to see."""
+    raw = tmp_path / "raw.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                    "color=white:s=1920x1080:r=30:d=9", "-filter_complex",
+                    "color=0xdddddd:s=800x500:r=30:d=9,format=yuva420p,"
+                    f"fade=in:st=4:d=2:alpha=1[x];[0][x]overlay=500:300{blinking}", "-pix_fmt",
+                    "yuv420p", str(raw)], check=True)
+
+    def give(seconds, length, end):
+        line = Line("a", "Alpha.", 1.0, length)
+        return pace(Recording(raw, 0.0, end, [line], [], [], False, "flat"),
+                    {"a": (None, seconds)}, Clock())
+
+    nearly = 0.1  # seconds at each end, in which it is at most 2 of 255 levels from still
+    shortened = give(1.0, 7.5, 8.9).shortened
+    assert shortened == spans((2.0, 4.0), (6.0, 8.5))
+    assert all(b <= 4 + nearly or a >= 6 - nearly for a, b in shortened)
+    ((at, _),) = give(6.0, 4.0, 5.5).clock.holds  # the video ends while it fades
+    assert at <= 4 + nearly

@@ -25,8 +25,8 @@ skips the voice, but it still drives the real local app and everything it's conn
 |---|---|
 | Invoke from any repo: `showrunner <record\|render\|timeline\|app\|theme\|login\|snapshot\|check\|credits> ...` | If `showrunner` isn't found, ask the user to install it (`uv tool install` from the showrunner repo, then `showrunner setup`); never copy showrunner into the app repo |
 | Demo files: `~/.showrunner/demos/<name>.py`; `record <name>` finds them by bare name | Demo scripts never go inside the app repo |
-| Outputs: `~/.showrunner/media/demos/<name>/<name>.mp4`; dry runs `<name>.dry.mp4` | Previous outputs for that name are deleted at the start of each record |
-| On failure: **no mp4**; `error.txt` (traceback) + `error.png` (screenshot at the failure, when the browser got that far) in the output dir | Read both before changing anything |
+| Outputs: `~/.showrunner/media/demos/<name>/<name>.mp4`; dry runs `<name>.dry.mp4` | The previous output for that name is deleted when a record starts, once its audio is ready |
+| On failure: **no mp4** (an older one stays if only the audio couldn't be generated); `error.txt` (traceback) + `error.png` (screenshot at the failure, when the browser got that far) in the output dir | Read both before changing anything |
 | `base_url` must be `localhost`/`127.0.0.1` unless `DEMO["allow_remote"] = True`; it must respond before launch | Start the dev server first. Don't set `allow_remote` without the user's say-so |
 | ElevenLabs credits are limited and may be shared with the user's other projects | `"pr"` voice = `eleven_flash_v2_5` (~0.5 credit/char); `"client"` = `eleven_v4` (~1 credit/char). Check `showrunner credits` before long real runs |
 | All narration audio is synthesized **before** recording starts | A real run pauses at startup while lines generate; that's normal |
@@ -194,7 +194,7 @@ run's video): the app needn't be running, and all of it is free except new narra
 
 **New narration spends credits, and only the user can agree to that.** `render` generates nothing at first: it stops with
 exit code 2 and says how many characters it needs, including the two neighbouring lines, which are spoken again to keep the
-tone. `timeline` shows the same number. Tell the user the number, ask, and only after they say yes run the same command
+tone. `timeline` shows the same number, or says that the recording is too old for new wording. Tell the user the number, ask, and only after they say yes run the same command
 with `--generate N`, with N as printed. Never add `--generate` unasked, and never with a higher number. If no number is asked for, the
 audio is cached and it is free. Change all the lines you mean to before asking, as neighbours are then paid for once. For a dry run's video, nothing is
 generated and lengths are estimates.

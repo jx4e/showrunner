@@ -18,7 +18,7 @@ def load_kept(out_dir: Path, name: str, dry_run: bool) -> saved.Recording:
     if not (folder / saved.DATA).exists() and (other / saved.DATA).exists():
         if dry_run:
             raise saved.RecordingError(f"{name!r} has no dry-run recording, only a real one; "
-                                       "leave out --dry-run to use it")
+                                       "leave out --dry-run, or SHOWRUNNER_DRY_RUN=1, to use it")
         raise saved.RecordingError(f"{name!r} has only a dry-run recording; add --dry-run to "
                                    "use it, or record the demo with real audio first")
     return saved.load(folder)
@@ -35,17 +35,23 @@ def _warn_about_footage(browser: Browser, recorded: tuple[str, str],
               "video keeps the old one; record the demo again to change it", file=sys.stderr)
 
 
+def recorded_voice(recording: saved.Recording) -> Preset:
+    """The voice for new wording, which has to be the one in the rest of the recording."""
+    preset = Preset(*recording.voice)
+    if not preset.model_id:
+        raise saved.RecordingError(
+            "an older showrunner made this recording and didn't keep which voice it used, which "
+            "new wording needs; record the demo again. Lines that are still cached cost nothing")
+    return preset
+
+
 def _find_voices(recording: saved.Recording, dry_run: bool, changes: edits.Edits,
                  allowed: int) -> tuple[reword.Voices, int]:
     """Audio for the new wording in `changes`, and how many characters were generated for it."""
     rows = edits.to_speak(recording, changes)
     if dry_run or not rows:
         return reword.estimate(rows, changes.narration, None), 0
-    preset = Preset(*recording.voice)
-    if not preset.model_id:
-        raise saved.RecordingError(
-            "an older showrunner made this recording and didn't keep which voice it used, which "
-            "new wording needs; record the demo again. Lines that are still cached cost nothing")
+    preset = recorded_voice(recording)
     new = reword.missing(rows, preset)
     reword.check_allowed(new, preset, allowed, "the new wording needs "
                          + reword.cost(new, changes.narration))

@@ -3,12 +3,13 @@
 Order of work in `record`, chosen so the video never freezes and a failure never
 leaves a misleading mp4 behind (a mistake in the edits file stops it before any of this):
 
-1. delete the previous output of the variant being produced (<name>.mp4 or
-   <name>.dry.mp4) plus error.txt and error.png; any failure after this writes error.txt;
+1. delete error.txt and error.png; any failure after this writes error.txt;
 2. load the script and check its URL (localhost, reachable);
 3. resolve ALL narration audio (synthesize, or estimate in dry run), new wording in the
    edits too, before the screencast starts - a blocking network call during capture
-   freezes frames;
+   freezes frames. Then delete the previous output of the variant being produced (<name>.mp4
+   or <name>.dry.mp4). Any failure up to here deletes it too, except one to generate audio:
+   that says nothing about the demo, so the last video is still good;
 4. launch Chromium, capture into out_dir/_work, run setup/run/check_all_spoken
    (teardown always), then build out_dir/<name>[.dry].mp4 from the recording
    with the edits applied;
@@ -106,14 +107,10 @@ def _check_reachable(base_url: str) -> None:
 
 def _resolve_lines(narration: list[tuple[str, str]], voice: str,
                    dry_run: bool) -> dict[str, tuple[Path | None, float]]:
-    preset = voiceover.PRESETS[voice]
-    lines: dict[str, tuple[Path | None, float]] = {}
-    for key, text, prev_t, next_t in voiceover.narration_neighbours(list(narration)):
-        if dry_run:
-            lines[key] = (None, voiceover.estimate_duration(text))
-        else:
-            lines[key] = voiceover.synthesize(text, prev_t, next_t, preset)
-    return lines
+    if dry_run:
+        return {key: (None, voiceover.estimate_duration(text)) for key, text in narration}
+    return reword.speak(list(voiceover.narration_neighbours(list(narration))),
+                        voiceover.PRESETS[voice])
 
 
 def _login_hint(auth: str, base_url: str) -> str:
@@ -211,8 +208,9 @@ def _keep(recording: saved.Recording, folder: Path) -> bool:
     return True
 
 
-def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool,
+def _record(module: ModuleType, name: str, video: Path, dry_run: bool,
             changes: edits.Edits) -> Path:
+    out_dir = video.parent
     cfg = module.DEMO
     base_url: str = cfg["base_url"]
     auth: str | None = cfg.get("auth")
@@ -232,6 +230,7 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool,
     again = reword.spoken_again(module.NARRATION, changes.narration)
     voices = (reword.estimate(again, changes.narration, None) if dry_run
               else reword.speak(again, preset))
+    video.unlink(missing_ok=True)
 
     work = out_dir / "_work"
     shutil.rmtree(work, ignore_errors=True)
@@ -278,8 +277,7 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool,
                               "earlier recording; check with `showrunner timeline "
                               f"{name}{' --dry-run' if dry_run else ''}` that they still fit "
                               "this one", file=sys.stderr)
-                    out = compose(browser, work, result.recording, theme,
-                                  out_dir / f"{name}{'.dry' if dry_run else ''}.mp4", result.clock)
+                    out = compose(browser, work, result.recording, theme, video, result.clock)
                 except ComponentError:  # only a slide is wrong, not what was recorded
                     if _keep(recording, kept_in):
                         print("showrunner: kept the recording. To make the video without recording "
@@ -307,9 +305,8 @@ def record(demo_path: Path, out_dir: Path, dry_run: bool) -> Path:
     saved = os.environ.get("SHOWRUNNER_DRY_RUN")
     os.environ["SHOWRUNNER_DRY_RUN"] = "1" if dry_run else "0"
     try:
-        # first thing: a failed run must never leave an old output of this variant
-        variant = f"{name}{'.dry' if dry_run else ''}.mp4"
-        for stale in (variant, "error.txt", "error.png"):
+        video = out_dir / f"{name}{'.dry' if dry_run else ''}.mp4"
+        for stale in ("error.txt", "error.png"):
             (out_dir / stale).unlink(missing_ok=True)
 
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -318,8 +315,10 @@ def record(demo_path: Path, out_dir: Path, dry_run: bool) -> Path:
             cfg = module.DEMO
             _guard_url(cfg["base_url"], bool(cfg.get("allow_remote", False)))
             _check_reachable(cfg["base_url"])
-            return _record(module, name, out_dir, dry_run, changes)
-        except BaseException:
+            return _record(module, name, video, dry_run, changes)
+        except BaseException as e:
+            if not isinstance(e, reword.VoiceFailed):  # a failed run must not leave an old video
+                video.unlink(missing_ok=True)
             (out_dir / "error.txt").write_text(traceback.format_exc())
             raise
     finally:

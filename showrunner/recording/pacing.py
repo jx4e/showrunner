@@ -6,8 +6,9 @@
   stands still until the line is over: on the last frame before whatever comes next that isn't in
   the middle of a movement.
 
-What comes next is another line, the start or end of a slide, or the end of the video. Each line
-only ever changes the time between its own start and that, so lines can't affect each other.
+What comes next is another line, the start or end of a slide, or the end of the video, but not a
+line or slide that is cut out. Each line only ever changes the time between its own start and that,
+so lines can't affect each other.
 
 A slide that the line is spoken over is drawn again, so it only gets shorter or longer.
 """
@@ -124,15 +125,17 @@ def pace(recording: Recording, voices: Voices, clock: Clock) -> Paced:
     """Give lines the audio and length in `voices`. `recording` has the edits but not the cuts,
     which are in `clock`, and a line that is cut out stays as it was."""
     lines, shortened, holds, warnings = [], [], [], []
+    slides = [x for x in recording.slides if clock.span(x.start, x.end)]
+    spoken = [x for x in recording.lines if clock.span(x.start, x.start + x.duration)]
     for line in recording.lines:
         spoken_until = line.start + line.duration
-        if line.key not in voices or clock.span(line.start, spoken_until) is None:
+        if line.key not in voices or line not in spoken:
             lines.append(line)
             continue
         audio, seconds = voices[line.key]
         lines.append(replace(line, audio=audio, duration=seconds))
-        next_things = [*(x.start for x in recording.lines if x is not line),
-                       *(t for x in recording.slides for t in (x.start, x.end)), recording.end]
+        next_things = [*(x.start for x in spoken if x is not line),
+                       *(t for x in slides for t in (x.start, x.end)), recording.end]
         ends = min((t for t in next_things if t > spoken_until - FRAME / 2), default=spoken_until)
         if seconds < line.duration:
             shortened += _shorten(recording, line, seconds, ends, clock)

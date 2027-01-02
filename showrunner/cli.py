@@ -16,7 +16,7 @@ from .recording.demo import AuthExpired, DevServerDown, NarrationError, RemoteUR
 from .recording.saved import RecordingError
 from .recording.timeline import describe
 from .themes import theme as themes
-from .video.rebuild import load_kept, rebuild
+from .video.rebuild import load_kept, rebuild, recorded_voice
 from .web import ServerError
 
 KNOWN_ERRORS = (NarrationError, AuthExpired, RemoteURLRefused, DevServerDown,
@@ -58,7 +58,7 @@ def _check_cost(module, changes: edits.Edits, allowed: int) -> int:
 
 
 def cmd_record(args) -> int:
-    dry_run = args.dry_run or os.environ.get("SHOWRUNNER_DRY_RUN") == "1"
+    dry_run = args.dry_run or voiceover.is_dry_run()
     demo_path = _resolve_demo(args.demo).resolve()
     out_dir = paths.MEDIA_DIR / "demos" / demo_path.stem
     chars = None
@@ -76,7 +76,8 @@ def cmd_record(args) -> int:
 def cmd_render(args) -> int:
     script = _demo_path(args.demo).resolve()  # it isn't needed, but its edits are beside it
     changes = edits.load(edits.file_for(script))
-    out, generated = rebuild(paths.MEDIA_DIR / "demos" / script.stem, script.stem, args.dry_run,
+    dry_run = args.dry_run or voiceover.is_dry_run()
+    out, generated = rebuild(paths.MEDIA_DIR / "demos" / script.stem, script.stem, dry_run,
                              changes, args.theme, args.generate)
     print(out)
     if generated:
@@ -87,13 +88,18 @@ def cmd_render(args) -> int:
 def cmd_timeline(args) -> int:
     script = _demo_path(args.demo).resolve()
     changes = edits.load(edits.file_for(script))
-    recording = load_kept(paths.MEDIA_DIR / "demos" / script.stem, script.stem, args.dry_run)
+    dry_run = args.dry_run or voiceover.is_dry_run()
+    recording = load_kept(paths.MEDIA_DIR / "demos" / script.stem, script.stem, dry_run)
     rows, preset = edits.to_speak(recording, changes), voiceover.Preset(*recording.voice)
-    voices = reword.estimate(rows, changes.narration, None if args.dry_run else preset)
+    voices = reword.estimate(rows, changes.narration, None if dry_run else preset)
     result = edits.apply(recording, changes, voices)
     print(describe(recording, result))
-    if not args.dry_run and (new := reword.missing(rows, preset)):
-        print(f"to generate: {reword.cost(new, changes.narration)}")
+    if not dry_run and (new := reword.missing(rows, preset)):
+        try:
+            recorded_voice(recording)
+            print(f"to generate: {reword.cost(new, changes.narration)}")
+        except RecordingError as e:  # `render` would refuse, so there is no cost to agree to
+            print(f"can't generate the new wording: {e}")
     edits.warn(result, changes)
     return 0
 

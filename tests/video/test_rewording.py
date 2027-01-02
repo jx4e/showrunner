@@ -250,6 +250,22 @@ def test_an_old_recording_says_why_it_cannot_be_reworded(footage, voice, tmp_pat
     edit(narration={"b": "Shorter."})
     assert cli.main(["render", "shown", "--generate", "99"]) == 2
     assert "didn't keep which voice" in capsys.readouterr().err and not voice.said
+    assert cli.main(["timeline", "shown"]) == 0  # no cost to agree to, as it can't be spent
+    out = capsys.readouterr().out
+    assert "didn't keep which voice" in out and "characters" not in out
+
+
+def test_the_dry_run_variable_stops_render_from_generating(footage, voice, tmp_path, capsys,
+                                                           monkeypatch):
+    out_dir = keep(footage, tmp_path)
+    keep(footage, tmp_path, dry_run=True)
+    edit(narration={"b": "Shorter."})
+    monkeypatch.setenv("SHOWRUNNER_DRY_RUN", "1")
+    assert cli.main(["render", "shown", "--generate", "99"]) == 0
+    assert capsys.readouterr().out == f"{out_dir / 'shown.dry.mp4'}\n"
+    assert not voice.said and not (out_dir / "shown.mp4").exists()
+    assert cli.main(["timeline", "shown"]) == 0
+    assert "to generate" not in capsys.readouterr().out
 
 
 def test_timeline_shows_the_new_wording_both_clocks_and_the_cost(footage, voice, tmp_path, capsys):
@@ -273,7 +289,9 @@ def test_timeline_shows_the_new_wording_both_clocks_and_the_cost(footage, voice,
     assert not voice.said
 
 
-def test_record_asks_before_it_deletes_anything(voice, tmp_path, site_url, capsys, monkeypatch):
+@pytest.fixture
+def script(voice, site_url, monkeypatch):
+    """A demo to record, and the video of its last run."""
     monkeypatch.setitem(voiceover.PRESETS, "pr", voiceover.Preset(*VOICE))
     (paths.DEMOS_DIR / "shown.py").write_text(f"""
 NARRATION = [("a", "Alpha."), ("b", "Beta.")]
@@ -286,6 +304,22 @@ def run(demo):
     mp4 = paths.MEDIA_DIR / "demos" / "shown" / "shown.mp4"
     mp4.parent.mkdir(parents=True)
     mp4.write_bytes(b"old")
+    return mp4
+
+
+@pytest.mark.parametrize("fails_on", ["Alpha.", "Better."])  # the script's own, and the edit's
+def test_when_generating_fails_record_keeps_the_last_video(voice, script, capsys, fails_on):
+    edit(narration={"b": "Better."})
+    voice.fails_on = fails_on
+    assert cli.main(["record", "shown", "--generate", "24"]) == 2
+    err = capsys.readouterr().err
+    assert "quota exceeded" in err and "Traceback" not in err
+    assert script.read_bytes() == b"old"
+    assert "quota exceeded" in (script.parent / "error.txt").read_text()
+
+
+def test_record_asks_before_it_deletes_anything(voice, script, capsys):
+    mp4 = script
     edit(narration={"b": "Better."})
     assert cli.main(["record", "shown"]) == 2
     err = capsys.readouterr().err
