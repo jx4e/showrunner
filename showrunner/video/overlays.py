@@ -203,14 +203,16 @@ def render_overlays(browser: Browser, work: Path, slides: list[Slide], captions:
             component = find_component(slide.component)
             # a slide that closes the video holds to the last frame instead of fading to the app
             closes = video_end - slide.end < 0.1
-            # and one followed by another stays under it until that has faded in
-            follower = placed[i + 1][0] if i + 1 < len(placed) else None
+            # and one followed by another stays under it until that has faded in, but not until it
+            # fades out or goes, which a cut can make so soon that this one would show again
+            follower, appears, goes = placed[i + 1] if i + 1 < len(placed) else (None, 0.0, 0.0)
             covered = follower is not None and abs(follower.start - slide.end) < 0.1
             end = slide.end
             if closes:
                 end = video_end
             elif follower and covered:
-                end = min(follower.start + FADE + 0.1, video_end)
+                hidden = max(follower.start + appears, follower.end - goes)
+                end = min(follower.start + FADE + 0.1, hidden, follower.end, video_end)
             body = _slide_html(page, component, slide, i + 1, spoken)
             _check_fits(page, work, theme, body, slide, i + 1, component.css)
             overlays.append(draw_overlay(

@@ -339,10 +339,10 @@ def _make_cut(start: float, end: float, recording: Recording, clock: Clock) -> C
     if chopped:
         keep_from = max([start, *(b for _, a, b in chopped if a < start)])
         keep_to = min([end, *(a for _, a, b in chopped if b > end)])
-        drop_from = min([start, *(a for _, a, _ in chopped)])
-        drop_to = max([end, *(b for _, _, b in chopped)])
+        before, after = min(a for _, a, _ in chopped), max(b for _, _, b in chopped)
+        drop_from, drop_to = min(start, before), max(end, after)
         keep = (f"cut {keep_from:.2f} to {keep_to:.2f}" if keep_to - keep_from >= FRAME
-                else f"end the cut by {keep_to:.2f} or start it at {keep_from:.2f}")
+                else f"end the cut by {before:.2f} or start it at {after:.2f}")
         names = " and ".join(f"{key!r} (spoken from {a:.2f} to {b:.2f})" for key, a, b in chopped)
         what = "it" if len(chopped) == 1 else "them"
         raise _Skip(f"it would chop through the narration of {names}. To keep {what}, {keep}; "

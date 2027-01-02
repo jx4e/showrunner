@@ -316,6 +316,9 @@ def test_cuts_are_in_the_times_of_the_recording_whatever_else_is_cut(tmp_path):
              "cut 4.00 to 7.00; to remove them, cut 2.00 to 9.00"),
     ((2.5, 3), "To keep it, end the cut by 2.00 or start it at 4.00; to remove it, "
                "cut 2.00 to 4.00"),
+    ((3, 4), "To keep it, end the cut by 2.00 or start it at 4.00; to remove it, cut 2.00 to 4.00"),
+    ((3, 4.01), "To keep it, end the cut by 2.00 or start it at 4.00"),
+    ((2, 3), "To keep it, end the cut by 2.00 or start it at 4.00; to remove it, cut 2.00 to 4.00"),
     ((12, 13.5), "the recording ends at 13.00"),
     ((20, 30), "the recording ends at 13.00"),
     ((0, 13), "it would leave nothing of the video"),
@@ -327,6 +330,12 @@ def test_a_cut_that_cannot_be_made_is_left_out(tmp_path, cut, message):
     assert not result.cuts and not result.clock.cuts
     for a, b in [(4, 7), (2, 9)]:  # what the messages say does work
         assert not cut_up(tmp_path, (a, b))[1].skipped
+
+
+def test_keeping_two_lines_with_no_gap_between_them(tmp_path):
+    lines = [Line("a", "Alpha.", 3.0, 2.0), Line("b", "Beta.", 5.0, 2.0)]
+    _, result = cut_up(tmp_path, (3, 5), lines=lines)
+    assert "To keep them, end the cut by 2.00 or start it at 6.00" in result.skipped[0]
 
 
 def test_times_can_be_copied_from_the_timeline_although_it_rounds_them(tmp_path):

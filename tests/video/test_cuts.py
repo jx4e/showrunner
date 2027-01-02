@@ -40,7 +40,8 @@ def render(tmp_path, monkeypatch):
     theme.mkdir(parents=True)
     (theme / "theme.css").write_text(
         ".caption { background: #0f0; color: #0f0; }"
-        ".card, .card * { background: #00f; color: #00f; }")
+        ".card, .card * { background: #00f; color: #00f; }"
+        ".card.number, .card.number * { background: #f00; color: #f00; }")
     paths.DEMOS_DIR.mkdir()
     out_dir = paths.MEDIA_DIR / "demos" / "shown"
 
@@ -189,3 +190,20 @@ def test_a_slide_gets_shorter_and_the_app_never_flashes(footage, render, tmp_pat
     assert 0.1 < at(4.15) < 0.9 and shown[round(5 * FPS) - 2] > 0.9 and at(5.1) < 0.1
     assert max(shown[round(5.1 * FPS):round(6.05 * FPS)]) < 0.1
     assert shown[-1] > 0.9 and len(shown) == pytest.approx(7.1 * FPS, abs=1)
+
+
+@pytest.mark.parametrize("cut,gone", [
+    ((4.2, 6), 4.2),  # the second goes as soon as it has faded in
+    ((4, 5.5), 4.2),  # it has no fade in, and is already fading out after 0.2 s
+    ((4.1, 5.8), 4.1),  # part of each fade is left, and nothing between them
+])
+def test_a_slide_does_not_show_again_after_the_little_left_of_the_next(footage, render, cut, gone):
+    first = Slide("title", {"heading": "Hi", "subtitle": ""}, TRIM + 2, TRIM + 4)
+    second = Slide("number", {"value": "9", "label": ""}, TRIM + 4, TRIM + 6)
+    frames = decode(render(footage, cut, slides=[first, second]))
+    blue, red = ([level(x, (20, 60, 60, 80), color) for x in frames] for color in (2, 0))
+    start, end = round(3.9 * FPS), round(gone * FPS)
+    assert blue[start] > 0.9 and max(red[start:end + 2]) > 0.5
+    assert all(b <= a + 0.05 for a, b in zip(blue[start:], blue[start + 1:]))
+    assert max(blue[end + 1:]) < 0.1
+    assert min(a + b for a, b in zip(blue[start:end - 1], red[start:end - 1])) > 0.9
