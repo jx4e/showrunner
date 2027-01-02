@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from showrunner.components.component import ComponentError
 from showrunner.recording.demo import Demo, NarrationError
 from showrunner.video.render import View
 
@@ -138,9 +139,32 @@ def test_off_camera_target_pans_but_visible_one_does_not():
 def test_title_starts_video_resets_zoom_and_can_speak():
     demo = make_demo()
     demo.title("Hi", seconds=0.05)
-    assert demo.first_cue_at == demo.cards[0].start
+    assert demo.first_cue_at == demo.slides[0].start
     demo.zoom(FakeLocator(0, 0, 50, 50), ms=1)
     demo.title("Bye", key="a")
     assert demo.zooms[-1].view == View()
     assert "a" in demo.spoken
-    assert demo.cards[1].end - demo.cards[1].start >= 1.0
+    assert demo.slides[1].end - demo.slides[1].start >= 1.0
+
+
+def test_slide_is_what_title_calls():
+    demo = make_demo()
+    demo.zoom(FakeLocator(0, 0, 50, 50), ms=1)
+    demo.slide("title", key="a", heading="Hi", subtitle="there")
+    demo.title("Hi", "there", 0.01)
+    demo.title("Hi", None, 0.01)  # worked before there were components
+    assert demo.zooms[-1].view == View() and "a" in demo.spoken
+    spoken, short, bare = demo.slides
+    assert spoken.end - spoken.start >= 1.0 > short.end - short.start
+    assert (spoken.component, spoken.settings) == (short.component, short.settings) == (
+        "title", {"heading": "Hi", "subtitle": "there"})
+    assert bare.settings["subtitle"] == ""
+
+
+def test_bad_slide_fails_at_the_call():
+    demo = make_demo()
+    for call in (lambda: demo.slide("nope"), lambda: demo.slide("title"), lambda: demo.title(5),
+                 lambda: demo.slide("title", heading="Hi", color="red")):
+        with pytest.raises(ComponentError):
+            call()
+    assert demo.slides == [] and demo.first_cue_at is None and demo.page.waits == []

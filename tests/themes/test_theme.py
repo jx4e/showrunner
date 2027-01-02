@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 from showrunner import cli, paths
 from showrunner.recording import runner
 from showrunner.recording.capture import DEFAULT_ACCENT, cursor_script
-from showrunner.video.overlays import Caption, Card, render_overlays
+from showrunner.video.overlays import Caption, Slide, render_overlays
 from showrunner.themes.editor import save_png
 from showrunner.themes.theme import Theme, ThemeError, create_theme, find_theme, read_colors
 
@@ -63,7 +63,7 @@ def test_new_theme_looks_like_the_default(browser, tmp_path):
         work = tmp_path / folder
         work.mkdir()
         return [Image.open(o.path).tobytes() for o in render_overlays(
-            browser, work, [Card("Hi", "there", 0, 1)], [Caption("Hello", 1, 2)], 3, theme)]
+            browser, work, [Slide("title", {"heading": "Hi", "subtitle": "there"}, 0, 1)], [Caption("Hello", 1, 2)], 3, theme)]
 
     create_theme("acme")
     assert draw(Theme(), "a") == draw(find_theme("acme"), "b")
@@ -83,7 +83,7 @@ def test_theme_styles_card_with_local_image(browser, tmp_path):
     theme = write_theme(':root { --card-background: #00ff00; }\n'
                         '.card::before { content: url("logo.png"); position: absolute; top: 0; left: 0; }')
     Image.new("RGB", (50, 50), (0, 0, 255)).save(theme.css.parent / "logo.png")
-    [card] = render_overlays(browser, tmp_path, [Card("Hi", "", 0, 1)], [], 3, theme)
+    [card] = render_overlays(browser, tmp_path, [Slide("title", {"heading": "Hi"}, 0, 1)], [], 3, theme)
     img = Image.open(card.path).convert("RGB")
     assert img.getpixel((10, 10)) == (0, 0, 255)
     assert img.getpixel((1900, 1000)) == (0, 255, 0)
@@ -92,13 +92,13 @@ def test_theme_styles_card_with_local_image(browser, tmp_path):
 def test_theme_can_animate_cards_and_captions(browser, tmp_path):
     fade = "@keyframes fade { from { opacity: 0; } }"
     theme = write_theme(f"{fade} .card h1, .caption {{ animation: fade .2s; }}")
-    cards, captions = [Card("Hi", "", 0, 2)], [Caption("Hello", 2, 4)]
+    cards, captions = [Slide("title", {"heading": "Hi"}, 0, 2)], [Caption("Hello", 2, 4)]
     moving = render_overlays(browser, tmp_path, cards, captions, 9, theme)
     assert [o.animated for o in moving] == [True, True]
     assert (moving[0].start, moving[0].end, moving[0].fade_out) == (0, 2, 0.3)
     still = render_overlays(browser, tmp_path, cards, captions, 9)
     assert [o.animated for o in still] == [False, False]
-    assert [o.path.name for o in still] == ["card0.png", "caption0.png"]
+    assert [o.path.name for o in still] == ["slide0.png", "caption0.png"]
 
 
 def test_png_shows_animations_finished(tmp_path):
@@ -130,12 +130,14 @@ def test_png_finishes_animated_variables(tmp_path):
 def test_image_missing_from_an_animation_is_reported(browser, tmp_path, keyframes):
     theme = write_theme(f"@keyframes k {{ {keyframes} }} .card {{ animation: k .3s both }}")
     with pytest.raises(ThemeError, match="gone.png"):
-        render_overlays(browser, tmp_path, [Card("Hi", "", 0, 1)], [], 3, theme)
+        render_overlays(browser, tmp_path, [Slide("title", {"heading": "Hi"}, 0, 1)], [], 3, theme)
 
 
 @pytest.mark.parametrize("css,message", [
     ('.card::before { content: url("gone.png"); }', "gone.png"),
     ('@font-face { font-family: Gone; src: url("gone.woff2"); } :root { --font: Gone; }', "gone.woff2"),
+    ('@font-face { font-family: Gone; src: url("gone.woff2"); } :root { --heading-font: Gone; }',
+     "gone.woff2"),
     (":root { --accent: linear-gradient(red, blue); }", "must be a color"),
 ])
 def test_broken_theme_is_reported(browser, tmp_path, css, message):

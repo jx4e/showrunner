@@ -5,6 +5,7 @@ This is the server; the page is the React app in ui/, built into showrunner/ui/.
 theme.css stays the source of truth. The page polls for changes made in a text editor, and
 its own controls rewrite only the value of a variable, leaving the rest of the file alone.
 """
+import json
 import re
 import tempfile
 import threading
@@ -17,6 +18,7 @@ from urllib.parse import unquote
 
 from playwright.sync_api import sync_playwright
 
+from ..components.component import FILL_JS, find_component
 from ..recording.capture import LAUNCH_ARGS, cursor_script
 from ..video.animation import settle, stopped_page
 from ..video.overlays import CAPTION_BOTTOM, CAPTION_CHARS, CAPTION_MARGIN
@@ -80,6 +82,7 @@ def set_variable(css: str, name: str, value: str) -> str:
     return f"{css.rstrip()}\n\n:root {{\n  {name}: {value};\n}}\n".lstrip()
 
 
+TITLE = find_component("title")
 DEFAULTS = read_variables(BASE_CSS.read_text())
 
 
@@ -177,15 +180,20 @@ class _Editor:
         """The preview: the same markup and CSS as a recording, over a sample app."""
         # cursor.js stays out of iframes when recording; here the iframe is the point
         script = cursor_script("var(--ring-color)", "var(--click-color)").replace("window.top !== window || ", "")
+        # the browser fills in the title card, as it does for a video
+        card = json.dumps([TITLE.html.read_text(encoding="utf-8"),
+                           {name: SAMPLES[name] for name in TITLE.settings}]).replace("<", "\\u003c")
         return f"""<!doctype html><meta charset="utf-8">
-<link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/v/0/theme.css" id="theme">
+<link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/title.css"><link rel="stylesheet" href="/v/0/theme.css" id="theme">
 <body style="margin:0;background:none;overflow:hidden">{BASE_CSS.with_name("sample_app.html").read_text()}
 <div style="position:absolute;top:0;left:0;width:1920px;height:1080px;overflow:hidden">
-  <div class="card"><h1 id="heading">{SAMPLES["heading"]}</h1><p id="subtitle">{SAMPLES["subtitle"]}</p></div></div>
+  <script>document.currentScript.outerHTML = ({FILL_JS.read_text()})({card})</script></div>
 <div class="shot" style="bottom:{CAPTION_BOTTOM - CAPTION_MARGIN}px;width:max-content;padding:{CAPTION_MARGIN}px">
   <div class="caption" id="caption">{SAMPLES["caption"]}</div></div>
 <script>{script}</script>
 <script>
+  document.querySelector('.card h1').id = 'heading';
+  document.querySelector('.card p').id = 'subtitle';
   const box = (id) => document.getElementById(id).getBoundingClientRect();
   const p = box('pulse'), sr = window.__showrunner;
   sr.moveTo(p.x + p.width / 2, p.y + p.height / 2, 0);
@@ -204,6 +212,8 @@ class _Handler(Handler):
             self.send(self.editor.frame(), "text/html; charset=utf-8")
         elif path == "/base.css":
             self.send(BASE_CSS.read_bytes(), "text/css; charset=utf-8")
+        elif path == "/title.css":
+            self.send(TITLE.css.read_bytes(), "text/css; charset=utf-8")
         elif path == "/state":
             self.json(self.editor.state)
         elif re.match(r"/v/\w+/", path):

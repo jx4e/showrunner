@@ -12,7 +12,8 @@ from pathlib import Path
 from playwright.sync_api import Locator, Page
 
 from .capture import Capture
-from ..video.overlays import FADE, Card
+from ..components.component import find_component
+from ..video.overlays import FADE, Slide
 from ..video.render import View, Zoom
 
 DEFAULT_PAD = 0.25
@@ -48,7 +49,7 @@ class Demo:
         self.page = page
         self.base_url = base_url
         self.zooms: list[Zoom] = []
-        self.cards: list[Card] = []
+        self.slides: list[Slide] = []
         self.spoken: dict[str, tuple[float, float]] = {}  # key -> (start, duration)
         self.rings: list[tuple[float, float]] = []  # (start, end) of each highlight ring
         self.pulses: list[tuple[float, float]] = []  # and of each click pulse
@@ -76,10 +77,17 @@ class Demo:
 
     def title(self, heading: str, subtitle: str = "", seconds: float = 2.5,
               key: str | None = None) -> None:
-        """Cover the app with a title card for `seconds`, or while line `key` is spoken.
+        """Show a title card: a `slide` with the "title" component."""
+        self.slide("title", seconds=seconds, key=key, heading=heading, subtitle=subtitle or "")
 
-        Any zoom is reset behind the card. Call it between voiceover blocks.
+    def slide(self, component: str, /, *, seconds: float = 2.5, key: str | None = None,
+              **settings) -> None:
+        """Cover the app with a slide for `seconds`, or while line `key` is spoken.
+
+        `component` is a folder in showrunner/components/, and `settings` are the ones it lists.
+        Any zoom is reset behind the slide. Call it between voiceover blocks.
         """
+        settings = find_component(component).check(settings)
         start = self._capture.elapsed()
         if self.first_cue_at is None:
             self.first_cue_at = start
@@ -90,10 +98,10 @@ class Demo:
                 pass
         else:
             self.pause(seconds)
-        self.cards.append(Card(heading, subtitle, start, self._capture.elapsed()))
+        self.slides.append(Slide(component, settings, start, self._capture.elapsed()))
 
     def zoom(self, locator: Locator, scale: float | None = None, ms: int = 700) -> None:
-        """Move in on the element and stay there until `zoom_out`, a new `zoom` or a title.
+        """Move in on the element and stay there until `zoom_out`, a new `zoom` or a slide.
 
         Without `scale`, fits the element with some margin, up to 2x.
         """

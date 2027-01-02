@@ -15,6 +15,7 @@ from pathlib import Path
 from playwright.sync_api import Browser, Page
 
 from .. import paths
+from ..components.component import find_component
 
 DEFAULT = "default"
 BASE_CSS = Path(__file__).with_name("base.css")
@@ -114,13 +115,15 @@ def check_loads(page: Page, theme: Theme) -> Iterator[None]:
         raise ThemeError(f"theme {theme.name!r} couldn't load: {', '.join(dict.fromkeys(failed))}")
 
 
-def show(page: Page, work: Path, theme: Theme, body: str) -> None:
+def show(page: Page, work: Path, theme: Theme, body: str, css: Path | None = None) -> None:
     """Load `body` styled by `theme`; raise ThemeError if a font or image doesn't load.
+
+    `css` is its component's own CSS, which the theme can override.
 
     It is a real file, not set_content, so that the theme's file:// assets may load.
     """
-    sheets = "".join(f'<link rel="stylesheet" href="{html.escape(css.as_uri())}">'
-                     for css in (BASE_CSS, theme.css) if css)
+    sheets = "".join(f'<link rel="stylesheet" href="{html.escape(sheet.as_uri())}">'
+                     for sheet in (BASE_CSS, css, theme.css) if sheet)
     path = work / "overlay.html"
     path.write_text(f'<!doctype html><meta charset="utf-8">{sheets}'
                     f'<body style="margin:0;background:none">{body}', encoding="utf-8")
@@ -134,7 +137,9 @@ def read_colors(browser: Browser, work: Path, theme: Theme) -> tuple[str, str]:
     context = browser.new_context()
     try:
         page = context.new_page()
-        show(page, work, theme, "<div class=card><h1>A</h1><p>A</p></div><div class=caption>A</div>")
+        title = find_component("title")
+        card = title.fill(page, {"heading": "A", "subtitle": "A"})
+        show(page, work, theme, f"{card}<div class=caption>A</div>", title.css)
 
         def color(name: str) -> str:
             value = page.evaluate("n => getComputedStyle(document.documentElement)"

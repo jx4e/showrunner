@@ -257,7 +257,7 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool) -> Path
                     raw=raw, trim_start=demo.first_cue_at or 0.0, end=end,
                     lines=[saved.Line(key, text, *demo.spoken[key], audio=lines[key][0])
                            for key, text in module.NARRATION],
-                    cards=demo.cards, zooms=demo.zooms, captions=cfg.get("captions", True),
+                    slides=demo.slides, zooms=demo.zooms, captions=cfg.get("captions", True),
                     theme=theme.name, colors=_colors_in_footage(demo, colors, end))
                 out = compose(browser, work, recording, theme,
                               out_dir / f"{name}{'.dry' if dry_run else ''}.mp4")

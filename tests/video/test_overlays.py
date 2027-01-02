@@ -4,7 +4,7 @@ import pytest
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
-from showrunner.video.overlays import (CAPTION_CHARS, Caption, Card, caption_cues, render_overlays,
+from showrunner.video.overlays import (CAPTION_CHARS, Caption, Slide, caption_cues, render_overlays,
                                  split_caption)
 from showrunner.video.render import Overlay, View, Zoom, mux
 
@@ -74,7 +74,8 @@ def test_render_overlays_escapes_text_and_holds_closing_card(tmp_path):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         opening, closing, caption = render_overlays(
-            browser, tmp_path, [Card("<b>Hi</b> & co", "", 0, 1), Card("Bye", "", 8, 9.95)],
+            browser, tmp_path, [Slide("title", {"heading": "<b>Hi</b> & co"}, 0, 1),
+                                Slide("title", {"heading": "Bye"}, 8, 9.95)],
             [Caption("<img> tags", 2, 3)], video_end=10)
         browser.close()
     assert Image.open(opening.path).size == (1920, 1080)

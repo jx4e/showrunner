@@ -89,6 +89,8 @@ Visual helpers:
   doesn't move the camera, so zoom again after you scroll.
 - `title(heading, subtitle="", seconds=2.5, key=None)`: full-screen card. Pass `key` to speak
   that narration line over the card. Call it in `run`, between `voiceover` blocks, never in `setup`.
+- `slide(component, seconds=2.5, key=None, **settings)`: the general form of `title`, which is
+  `slide("title", heading=..., subtitle=...)`. `"title"` is the only component so far.
 - Captions are added to every line automatically, along the bottom of the video.
 
 ## Themes
@@ -230,6 +232,7 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | Teardown actions missing from the video | Expected: `teardown()` runs off camera, the video ends when the last line finishes |
 | Video much longer than intended | Narration over budget (2.6 words/s) or long pauses. Cut words first |
 | `no kept recording` / `has only a dry-run recording` / `different version of showrunner` from `render` | Nothing usable to rebuild from: follow the message (add or drop `--dry-run`), or `record` again. `render` can't pick up edits to the demo script either |
+| `no slide component ...` / `slide has no setting ...` / `slide needs ...` / `... must be text` | A `demo.slide` or `demo.title` call is wrong: the message names the valid choices |
 | `no theme ...` / `theme ... couldn't load` | Wrong theme name, or `theme.css` points at a font or image that isn't in its folder |
 | Long silence in the final | A slow step without narration over it; extend the line covering it |
 | Credits burned during iteration | Ran without `--dry-run` before the dry run looked right |
