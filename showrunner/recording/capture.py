@@ -27,13 +27,16 @@ class Capture:
         self._frames_dir = out_dir / "frames"
         self._frames_dir.mkdir(parents=True, exist_ok=True)
         self._timestamps: list[float] = []
+        self.new_page_times: list[float] = []  # when each page replaced the one before it
         self._cdp: CDPSession = context.new_cdp_session(page)
         self._cdp.on("Page.screencastFrame", self._on_frame)
+        self._cdp.on("Page.frameNavigated", self._on_navigated)
         self._a0 = time.monotonic()  # anchor: immediately before startScreencast
         self._cdp.send("Page.startScreencast", {
             "format": "jpeg", "quality": 90,
             "maxWidth": self._size[0], "maxHeight": self._size[1], "everyNthFrame": 1,
         })
+        self._cdp.send("Page.enable")  # or frameNavigated is never sent
 
     @classmethod
     def new_context(cls, browser: Browser, out_dir: Path, storage_state: Path | None,
@@ -60,6 +63,15 @@ class Capture:
             # teardown races the last frames: a closed session/target is expected
             if "closed" not in str(e).lower():
                 raise
+
+    def _on_navigated(self, params: dict) -> None:
+        """A new document is in place, though it may still be loading.
+
+        Playwright's own `framenavigated` won't do: it also fires when a page only changes its
+        address, and `domcontentloaded` can fire long after the page is on show.
+        """
+        if "parentId" not in params["frame"]:  # not an iframe
+            self.new_page_times.append(self.elapsed())
 
     def elapsed(self) -> float:
         """Seconds since video t=0."""

@@ -199,18 +199,11 @@ class Demo:
             return
         self._keep_in_view(box)
         start = self._capture.elapsed()
-        ends = [start + ms / 1000]
-
-        def on_new_page(_: Page) -> None:
-            ends.append(self._capture.elapsed())
-
-        self.page.on("domcontentloaded", on_new_page)
-        try:
-            self.page.wait_for_timeout(ms)
-        finally:
-            self.page.remove_listener("domcontentloaded", on_new_page)
+        end = start + ms / 1000
+        opened = len(self._capture.new_page_times)
+        self.page.wait_for_timeout(ms)
         self.marks.append(Mark("ring", box["x"], box["y"], box["width"], box["height"],
-                               start, min(ends)))
+                               start, min([end, *self._capture.new_page_times[opened:]])))
 
     def pause(self, seconds: float) -> None:
         self.page.wait_for_timeout(seconds * 1000)
