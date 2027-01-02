@@ -9,6 +9,7 @@ import shutil
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
+from ..video.marks import Mark
 from ..video.overlays import Slide
 from ..video.render import View, Zoom
 
@@ -41,7 +42,9 @@ class Recording:
     zooms: list[Zoom] = field(default_factory=list)
     captions: bool = True
     theme: str = "default"
-    # ring and click pulse: already part of the footage, or "" if it has none
+    marks: list[Mark] = field(default_factory=list)  # highlight rings and click pulses
+    # An older showrunner filmed the ring and pulse with the app and kept no marks. These are
+    # their colors in its footage, or "" if it has none, as in every recording made since.
     colors: tuple[str, str] = ("", "")
 
 
@@ -96,6 +99,7 @@ def load(folder: Path) -> Recording:
                for x in data.pop("lines")],
         slides=[Slide(**x) for x in data.pop("slides")],
         zooms=[Zoom(**{**x, "view": View(**x["view"])}) for x in data.pop("zooms")],
+        marks=[Mark(**x) for x in data.pop("marks", [])],
         colors=tuple(data.pop("colors")), **data)
     for file in (recording.raw, *(x.audio for x in recording.lines if x.audio)):
         if not file.is_file():

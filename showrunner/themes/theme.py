@@ -1,8 +1,7 @@
 """Themes: one CSS file, with any fonts and images beside it, that restyles the overlays.
 
-Title cards and captions are styled by the CSS directly. The highlight ring and click
-pulse are drawn inside the recorded app with inline styles (its CSP could block a
-stylesheet), so only their colors reach them: see `read_colors`.
+All of them are drawn after recording, so a recorded demo can change its theme: title cards and
+captions by video/overlays.py, the highlight ring and click pulse by video/marks.py.
 """
 import html
 import json

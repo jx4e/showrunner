@@ -25,13 +25,13 @@ def load_kept(out_dir: Path, name: str, dry_run: bool) -> saved.Recording:
 
 def _warn_about_footage(browser: Browser, recorded: tuple[str, str],
                         wanted: tuple[str, str]) -> None:
-    """The ring and click pulse were filmed with the app, so a theme can't recolor them now."""
+    """An older showrunner filmed the ring and click pulse, so a theme can't recolor them now."""
     stuck = [what for what, old, new in zip(("highlight ring", "click pulse"), recorded, wanted)
              if old and not same_color(browser, old, new)]
     if stuck:
         print(f"showrunner: warning: the theme's {' and '.join(stuck)} color differs from the "
-              "recording's. It is part of the footage, so this video keeps the old one; record "
-              "the demo again to change it", file=sys.stderr)
+              "recording's. An older showrunner made it, with the color in the footage, so this "
+              "video keeps the old one; record the demo again to change it", file=sys.stderr)
 
 
 def rebuild(out_dir: Path, name: str, dry_run: bool, changes: edits.Edits,

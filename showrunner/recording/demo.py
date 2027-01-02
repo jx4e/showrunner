@@ -14,13 +14,14 @@ from playwright.sync_api import Locator, Page
 from .capture import Capture
 from ..components.component import Component, ComponentError, find_component
 from ..components.steps import check_set_times, fit
+from ..video.marks import Mark
 from ..video.overlays import FADE, Slide
 from ..video.render import HEIGHT, WIDTH, View, Zoom
 
 DEFAULT_PAD = 0.25
 AUTO_ZOOM_MAX = 2.0  # capture is 2x, so this is the sharpest full zoom
 ZOOM_MARGIN = 60
-PULSE_SECONDS = 0.45  # as in cursor.js
+PULSE_SECONDS = 0.45  # as in base.css
 
 
 class NarrationError(Exception):
@@ -51,8 +52,7 @@ class Demo:
         self.zooms: list[Zoom] = []
         self.slides: list[Slide] = []
         self.spoken: dict[str, tuple[float, float]] = {}  # key -> (start, duration)
-        self.rings: list[tuple[float, float]] = []  # (start, end) of each highlight ring
-        self.pulses: list[tuple[float, float]] = []  # and of each click pulse
+        self.marks: list[Mark] = []  # drawn when the video is built, so a theme can restyle them
         self._view = View()
         self.first_cue_at: float | None = None
         self._capture = capture
@@ -175,12 +175,11 @@ class Demo:
         if box is not None:
             self._keep_in_view(box)
             # evaluate awaits the glide promise while Playwright's loop keeps pumping frames
+            x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
             self.page.evaluate(
-                "([x, y, ms]) => window.__showrunner.moveTo(x, y, ms)",
-                [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, glide_ms])
+                "([x, y, ms]) => window.__showrunner.moveTo(x, y, ms)", [x, y, glide_ms])
             at = self._capture.elapsed()
-            self.pulses.append((at, at + PULSE_SECONDS))
-            self.page.evaluate("() => window.__showrunner.pulse()")
+            self.marks.append(Mark("pulse", x, y, 0, 0, at, at + PULSE_SECONDS))
             self.page.wait_for_timeout(120)
         locator.click()
 
@@ -189,15 +188,29 @@ class Demo:
         locator.press_sequentially(text, delay=delay_ms)
 
     def highlight(self, locator: Locator, ms: int = 1500) -> None:
-        """Draw a fading ring around the element for `ms`."""
+        """Draw a fading ring around the element for `ms`, or until the page is left.
+
+        It stays where the element was when this was called.
+        """
         locator.scroll_into_view_if_needed()
         box = locator.bounding_box()
-        if box is not None:
-            self._keep_in_view(box)
-            at = self._capture.elapsed()
-            self.rings.append((at, at + ms / 1000))
-            self.page.evaluate("([r, ms]) => window.__showrunner.ring(r, ms)", [box, ms])
-        self.page.wait_for_timeout(ms)
+        if box is None:
+            self.page.wait_for_timeout(ms)
+            return
+        self._keep_in_view(box)
+        start = self._capture.elapsed()
+        ends = [start + ms / 1000]
+
+        def on_new_page(_: Page) -> None:
+            ends.append(self._capture.elapsed())
+
+        self.page.on("domcontentloaded", on_new_page)
+        try:
+            self.page.wait_for_timeout(ms)
+        finally:
+            self.page.remove_listener("domcontentloaded", on_new_page)
+        self.marks.append(Mark("ring", box["x"], box["y"], box["width"], box["height"],
+                               start, min(ends)))
 
     def pause(self, seconds: float) -> None:
         self.page.wait_for_timeout(seconds * 1000)

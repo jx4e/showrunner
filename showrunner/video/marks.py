@@ -1,0 +1,78 @@
+"""Marks: what is drawn on the app itself, over an element or a point, such as a highlight ring.
+
+The recording keeps only where and when each one was. They are drawn here, in the theme's style,
+and render.mux lays them on the footage before it zooms. So they move and grow with the page
+exactly as anything in the footage does, and are as sharp, being drawn at the footage's size.
+"""
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from playwright.sync_api import Browser
+
+from ..recording.capture import ZOOM_SCALE
+from ..themes.theme import Theme, show
+from .animation import HEIGHT, WIDTH, film, stopped_page
+from .render import Overlay
+
+MARGIN = 30  # how far a mark can reach outside its box
+RING_FADE = 0.3
+
+
+@dataclass(frozen=True)
+class Mark:
+    """`kind` is its class in base.css. The box is in page pixels, and has no size for a point."""
+    kind: str
+    x: float
+    y: float
+    width: float
+    height: float
+    start: float  # seconds on the capture clock
+    end: float
+
+
+def _area(mark: Mark) -> tuple[int, int, int, int]:
+    """The part of the page to draw: x, y, width and height, with no size if it is off screen.
+
+    Whole pixels, so that it can be laid on the footage without moving the mark inside it.
+    """
+    left, top = max(0, math.floor(mark.x - MARGIN)), max(0, math.floor(mark.y - MARGIN))
+    right = min(WIDTH, math.ceil(mark.x + mark.width + MARGIN))
+    bottom = min(HEIGHT, math.ceil(mark.y + mark.height + MARGIN))
+    return left, top, max(0, right - left), max(0, bottom - top)
+
+
+def render_marks(browser: Browser, work: Path, marks: Sequence[Mark], video_start: float,
+                 video_end: float, theme: Theme = Theme()) -> list[Overlay]:
+    """Draw the marks that are seen between those times, in the order they were made.
+
+    Filming a click pulse takes half a second, so marks that look the same share one film. Points
+    are moved to the nearest whole pixel for that, which is too little to see.
+    """
+    films: dict[tuple, Path] = {}
+    overlays = []
+    context = browser.new_context()
+    try:
+        page = stopped_page(context)
+        for mark in marks:
+            if not mark.width and not mark.height:
+                mark = replace(mark, x=round(mark.x), y=round(mark.y))
+            (left, top, width, height), end = _area(mark), min(mark.end, video_end)
+            if end <= max(mark.start, video_start) or not width or not height:
+                continue
+            body = (f'<div style="position:absolute;left:{mark.x - left}px;top:{mark.y - top}px;'
+                    f'width:{mark.width}px;height:{mark.height}px">'
+                    f'<div class="{mark.kind}"></div></div>')
+            seconds = round(end - mark.start, 3)
+            look = (body, width, height, seconds)
+            if look not in films:
+                show(page, work, theme, body)
+                films[look] = film(page, seconds, work / f"mark{len(films)}.mkv",
+                                   (width, height), detail=ZOOM_SCALE)
+            fade = min(RING_FADE, seconds / 2) if mark.kind == "ring" else 0.0
+            overlays.append(Overlay(films[look], mark.start, end, fade_out=fade, animated=True,
+                                    on_page=(left, top)))
+        return overlays
+    finally:
+        context.close()

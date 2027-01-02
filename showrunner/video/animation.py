@@ -70,8 +70,12 @@ def settle(page: Page, selector: str = "*") -> None:
     page.evaluate(SETTLE, selector)
 
 
-def film(page: Page, seconds: float, out: Path) -> Path:
+def film(page: Page, seconds: float, out: Path,
+         size: tuple[int, int] = (WIDTH, HEIGHT), detail: int = 1) -> Path:
     """Save what a `stopped_page` shows, from its start, as a lossless video with transparency.
+
+    `size` is how much of the page to film, from its top left corner, and `detail` how many pixels
+    to draw for each of the page's, across and down.
 
     The video ends at the last change, however long `seconds` is; render.mux holds that frame.
     A full-screen 10 s animation takes about 25 s and 200 MB. Of the lossless formats with
@@ -82,7 +86,7 @@ def film(page: Page, seconds: float, out: Path) -> Path:
                  {"color": {"r": 0, "g": 0, "b": 0, "a": 0}})
 
     def shoot(scale: float) -> bytes:  # a third of the time page.screenshot takes
-        clip = {"x": 0, "y": 0, "width": WIDTH, "height": HEIGHT, "scale": scale}
+        clip = {"x": 0, "y": 0, "width": size[0], "height": size[1], "scale": scale}
         shot = session.send("Page.captureScreenshot",
                             {"format": "png", "optimizeForSpeed": True, "clip": clip})
         return base64.b64decode(shot["data"])
@@ -90,7 +94,7 @@ def film(page: Page, seconds: float, out: Path) -> Path:
     # Recording launches Chromium at 2x, which the page can't see: read it off a PNG's header.
     # Chromium may also draw its first frame very slightly differently, so throw one away.
     page.evaluate(SEEK, 0)
-    scale = WIDTH / int.from_bytes(shoot(1.0)[16:20], "big")
+    scale = detail * size[0] / int.from_bytes(shoot(1.0)[16:20], "big")
     shoot(scale)
 
     # Chromium leaves transparency out of a fully opaque frame's PNG. Unless told otherwise,

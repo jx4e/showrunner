@@ -10,6 +10,7 @@ from showrunner import cli, paths
 from showrunner.recording import saved
 from showrunner.recording.saved import Line, Recording
 from showrunner.video.clock import FPS, FRAME
+from showrunner.video.marks import Mark
 from showrunner.video.overlays import Slide
 from showrunner.video.render import View, Zoom
 
@@ -173,6 +174,29 @@ def test_the_camera_is_where_it_would_have_been(render, tmp_path):
     assert len(cut) == len(left)
     assert max(difference(x, whole[n]) for x, n in zip(cut, left)) < 3
     assert max(difference(a, b) for a, b in zip(cut, whole)) > 20  # the cuts do matter
+
+
+def test_rings_and_pulses_are_cut_with_the_page_under_them(footage, render):
+    marks = [Mark("ring", 600, 400, 300, 200, 2.0, 4.0), Mark("pulse", 500, 700, 0, 0, 5.0, 5.6),
+             Mark("ring", 300, 500, 200, 100, 6.0, 7.5), Mark("pulse", 900, 600, 0, 0, 9.0, 9.6)]
+    recorded = dict(end=11.0, marks=marks, zooms=[Zoom(3.5, 1.0, View(200, 200, 1200))])
+    whole = decode(render(footage, **recorded))
+    # the middle of a ring, a whole pulse, the start of a ring, and nothing but what comes before
+    cuts = [(2.5, 3.0), (4.9, 5.7), (5.9, 6.4), (8.0, 8.7)]
+    cut = decode(render(footage, *cuts, **recorded))
+    left = [n for n in range(len(whole))
+            if not any(a <= n / FPS + TRIM + 1e-6 < b for a, b in cuts)]
+    assert abs(len(cut) - len(left)) <= 1
+    unmarked = decode(render(footage, *cuts, **{**recorded, "marks": []}))
+    for mark, shown in zip(marks, (True, False, True, True)):
+        near = [i for i, n in enumerate(left[:len(cut)])
+                if mark.start + 0.1 < n / FPS + TRIM < mark.end - 0.1]
+        assert bool(near) == shown
+        for i in near:
+            assert difference(cut[i], unmarked[i]) > 0.01
+    near = [min(difference(x, whole[m]) for m in (n - 1, n, n + 1) if 0 <= m < len(whole))
+            for x, n in zip(cut, left)]
+    assert max(near) < 0.3
 
 
 def test_a_slide_gets_shorter_and_the_app_never_flashes(footage, render, tmp_path):

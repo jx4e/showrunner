@@ -16,7 +16,7 @@ from urllib.parse import unquote
 from playwright.sync_api import sync_playwright
 
 from ..components.component import FILL_JS, find_component
-from ..recording.capture import LAUNCH_ARGS, cursor_script
+from ..recording.capture import CURSOR_JS, LAUNCH_ARGS
 from ..video.animation import SETTLE, settle, stopped_page
 from ..video.overlays import CAPTION_BOTTOM, CAPTION_CHARS, CAPTION_MARGIN
 from .theme import BASE_CSS, DEFAULT, Theme, read_colors, show
@@ -153,21 +153,22 @@ def _card() -> str:
 def _preview() -> str:
     """The same markup as a recording, over a sample app."""
     # cursor.js stays out of iframes when recording; here the iframe is the point
-    script = cursor_script("var(--ring-color)", "var(--click-color)").replace("window.top !== window || ", "")
+    script = CURSOR_JS.read_text().replace("window.top !== window || ", "")
     return f"""<style>body {{ overflow: hidden; }}</style>
+<script>{script}</script>
 {BASE_CSS.with_name("sample_app.html").read_text()}
 <div style="position:absolute;top:0;left:0;width:1920px;height:1080px;overflow:hidden">
   {_card()}</div>
 {_caption(SAMPLES["caption"])}
-<script>{script}</script>
 <script>
   document.querySelector('.card h1').id = 'heading';
   document.querySelector('.card p').id = 'subtitle';
-  const box = (id) => document.getElementById(id).getBoundingClientRect();
-  const p = box('pulse'), sr = window.__showrunner;
-  sr.moveTo(p.x + p.width / 2, p.y + p.height / 2, 0);
-  sr.ring(box('ring'), 1e9);
-  setInterval(() => sr.pulse(), 1600);
+  const p = document.getElementById('pulse').getBoundingClientRect();
+  window.__showrunner.moveTo(p.x + p.width / 2, p.y + p.height / 2, 0);
+  setInterval(() => {{
+    for (const a of document.querySelector('.pulse').getAnimations())
+      if (a.playState === 'finished') a.play();
+  }}, 1600);
 </script>"""
 
 
@@ -312,10 +313,10 @@ def save_png(theme: Theme, out: Path) -> Path:
             show(page, Path(work), theme, _preview(), TITLE.css)
             settle(page, ":root, body, .card, .card *, .caption, .caption *")
             page.evaluate("""() => {
-                Element.prototype.remove = () => {};  // hold a click pulse for the screenshot
-                window.__showrunner.pulse();
-                for (const pulse of document.querySelectorAll('.__showrunner_pulse'))
-                    for (const a of pulse.getAnimations()) { a.pause(); a.currentTime = 150; }
+                for (const a of document.querySelector('.pulse').getAnimations()) {
+                    a.pause();  // part way, as it ends invisible
+                    a.currentTime = 150;
+                }
             }""")
             out.parent.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(out), scale="css")
