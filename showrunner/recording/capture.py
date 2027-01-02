@@ -4,7 +4,6 @@
 docs/superpowers/specs/capture-spike-result.md for the method and anchor rule.
 """
 import base64
-import json
 import shutil
 import subprocess
 import time
@@ -17,13 +16,6 @@ ZOOM_SCALE = 2  # record at twice the output size so zoomed-in shots stay sharp
 # device_scale_factor alone still yields 1x screencast frames; Chromium needs this flag too
 LAUNCH_ARGS = [f"--force-device-scale-factor={ZOOM_SCALE}"]
 CURSOR_JS = Path(__file__).with_name("cursor.js")
-DEFAULT_ACCENT = "#ff3d71"
-
-
-def cursor_script(ring: str = DEFAULT_ACCENT, click: str = DEFAULT_ACCENT) -> str:
-    """cursor.js with the highlight ring and click pulse in these CSS colors."""
-    return (CURSOR_JS.read_text().replace("'__RING_COLOR__'", json.dumps(ring))
-            .replace("'__CLICK_COLOR__'", json.dumps(click)))
 
 
 class Capture:
@@ -35,27 +27,29 @@ class Capture:
         self._frames_dir = out_dir / "frames"
         self._frames_dir.mkdir(parents=True, exist_ok=True)
         self._timestamps: list[float] = []
+        self.new_page_times: list[float] = []  # when each page replaced the one before it
         self._cdp: CDPSession = context.new_cdp_session(page)
         self._cdp.on("Page.screencastFrame", self._on_frame)
+        self._cdp.on("Page.frameNavigated", self._on_navigated)
         self._a0 = time.monotonic()  # anchor: immediately before startScreencast
         self._cdp.send("Page.startScreencast", {
             "format": "jpeg", "quality": 90,
             "maxWidth": self._size[0], "maxHeight": self._size[1], "everyNthFrame": 1,
         })
+        self._cdp.send("Page.enable")  # or frameNavigated is never sent
 
     @classmethod
     def new_context(cls, browser: Browser, out_dir: Path, storage_state: Path | None,
                     base_url: str | None = None,
-                    scale: int = 1,
-                    colors: tuple[str, str] = (DEFAULT_ACCENT, DEFAULT_ACCENT)) -> tuple["Capture", BrowserContext, Page]:
-        """`scale` > 1 needs a browser launched with LAUNCH_ARGS. `colors`: ring, click pulse."""
+                    scale: int = 1) -> tuple["Capture", BrowserContext, Page]:
+        """`scale` > 1 needs a browser launched with LAUNCH_ARGS."""
         context = browser.new_context(
             viewport={"width": WIDTH, "height": HEIGHT},
             device_scale_factor=scale,
             storage_state=str(storage_state) if storage_state else None,
             base_url=base_url,
         )
-        context.add_init_script(script=cursor_script(*colors))  # before the page exists: every nav gets it
+        context.add_init_script(path=CURSOR_JS)  # before the page exists: every nav gets it
         page = context.new_page()
         return cls(context, page, Path(out_dir), scale), context, page
 
@@ -69,6 +63,15 @@ class Capture:
             # teardown races the last frames: a closed session/target is expected
             if "closed" not in str(e).lower():
                 raise
+
+    def _on_navigated(self, params: dict) -> None:
+        """A new document is in place, though it may still be loading.
+
+        Playwright's own `framenavigated` won't do: it also fires when a page only changes its
+        address, and `domcontentloaded` can fire long after the page is on show.
+        """
+        if "parentId" not in params["frame"]:  # not an iframe
+            self.new_page_times.append(self.elapsed())
 
     def elapsed(self) -> float:
         """Seconds since video t=0."""

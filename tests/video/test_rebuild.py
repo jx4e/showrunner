@@ -8,9 +8,9 @@ from PIL import Image
 from showrunner import cli, paths
 from showrunner.components import component
 from showrunner.recording import saved
-from showrunner.recording.capture import DEFAULT_ACCENT
 from showrunner.recording.saved import Line, Recording
 from showrunner.themes.theme import create_theme
+from showrunner.video.marks import Mark
 from showrunner.video.overlays import Slide
 
 
@@ -35,7 +35,7 @@ def keep(tmp_path, dry_run=True, **changes):
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
                     "color=gray:size=3840x2160:rate=30:duration=2", str(raw)], check=True)
     values = dict(raw=raw, trim_start=0.0, end=2.0, lines=[Line("a", "Hello there.", 0.0, 2.0)],
-                  colors=(DEFAULT_ACCENT, DEFAULT_ACCENT))
+                  colors=("#ff3d71", "#ff3d71"))
     saved.save(Recording(**{**values, **changes}), saved.folder_for(out_dir, dry_run))
     return out_dir
 
@@ -79,8 +79,6 @@ def teardown(demo): demo.highlight(demo.page.locator("#inc"), ms=300)
     out_dir = paths.MEDIA_DIR / "demos" / "shown"
     mp4, kept = out_dir / "shown.dry.mp4", contents(out_dir / "recording.dry")
     original = pictures(mp4)
-    # the rings were all off camera, so only the click pulse is in the footage
-    assert saved.load(out_dir / "recording.dry").colors == ("", DEFAULT_ACCENT)
     mp4.unlink()
     capsys.readouterr()
 
@@ -92,9 +90,23 @@ def teardown(demo): demo.highlight(demo.page.locator("#inc"), ms=300)
     assert cli.main(["render", "shown", "--dry-run", "--theme", "acme"]) == 0
     r, g, b = pixel(mp4, (100, 100), tmp_path)
     assert g > 200 and r < 60 and b < 60
-    err = capsys.readouterr().err
-    assert "click pulse" in err and "highlight ring" not in err and "record the demo again" in err
+    assert capsys.readouterr().err == ""
     assert contents(out_dir / "recording.dry") == kept
+
+
+def test_ring_and_click_take_the_theme_of_the_moment(tmp_path, capsys):
+    out_dir = keep(tmp_path, colors=("", ""), captions=False, marks=[
+        Mark("ring", 200, 200, 300, 100, 0.0, 2.0), Mark("pulse", 1000, 500, 0, 0, 0.35, 0.8)])
+    mp4, ring, pulse = out_dir / "shown.dry.mp4", (350, 196), (1000, 500)
+    assert cli.main(["render", "shown", "--dry-run"]) == 0
+    assert pixel(mp4, ring, tmp_path)[0] > 200
+    theme("acme", ":root { --accent: blue; --click-color: #00ff00; }")
+    assert cli.main(["render", "shown", "--dry-run", "--theme", "acme"]) == 0
+    r, _, b = pixel(mp4, ring, tmp_path)
+    assert b > 200 and r < 60
+    r, g, b = pixel(mp4, pulse, tmp_path)
+    assert g > max(r, b) + 10
+    assert capsys.readouterr().err == ""
 
 
 def test_uses_recorded_theme_and_takes_a_script_path(tmp_path, monkeypatch):

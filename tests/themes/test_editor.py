@@ -144,11 +144,22 @@ def test_each_part_is_edited_on_its_own(page, css):
     expect(frame.locator(".caption")).to_have_css("color", "rgb(255, 255, 255)")
     click_on(page, "#pulse")
     page.get_by_label("Color", exact=True).fill("#0000ff")
-    expect(frame.locator(".__showrunner_ring")).to_have_css("border-top-color", "rgb(255, 61, 113)")
+    expect(frame.locator(".ring")).to_have_css("border-top-color", "rgb(255, 61, 113)")
     page.wait_for_timeout(600)
     values = saved(page, css)
     assert values["--heading-size"] == "200px" and values["--heading-color"] == "#ff0000"
     assert values["--click-color"] == "#0000ff" and values["--accent"] == DEFAULTS["--accent"]
+
+
+def test_click_keeps_pulsing_in_the_preview(page):
+    pulse = page.frame_locator("iframe").locator(".pulse")
+    state = "e => e.getAnimations()[0].playState"
+    for wanted in ("finished", "running", "finished", "running"):
+        for _ in range(300):
+            if pulse.evaluate(state) == wanted:
+                break
+            page.wait_for_timeout(10)
+        assert pulse.evaluate(state) == wanted
 
 
 def test_background_controls(page, css):

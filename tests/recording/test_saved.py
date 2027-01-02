@@ -13,6 +13,7 @@ from showrunner.recording.capture import LAUNCH_ARGS
 from showrunner.recording.saved import Line, Recording, RecordingError
 from showrunner.themes.theme import Theme
 from showrunner.video.compose import compose
+from showrunner.video.marks import Mark
 from showrunner.video.overlays import Slide
 from showrunner.video.render import View, Zoom
 
@@ -23,7 +24,8 @@ def make(tmp_path, content=b"video", **changes):
     audio.write_bytes(b"audio")
     values = dict(raw=raw, trim_start=0.5, end=9.0, colors=("red", "blue"), theme="acme",
                   lines=[Line("a", "Café “one”", 1.0, 2.0, audio), Line("b", "Two", 3.0, 1.0)],
-                  slides=[Slide("title", {"heading": "Hi", "subtitle": "there"}, 0.5, 1.0)], zooms=[Zoom(1.0, 0.7, View(1, 2, 960))])
+                  slides=[Slide("title", {"heading": "Hi", "subtitle": "there"}, 0.5, 1.0)], zooms=[Zoom(1.0, 0.7, View(1, 2, 960))],
+                  marks=[Mark("ring", 1.5, 2, 30, 40, 1.0, 2.5)])
     return Recording(**{**values, **changes})
 
 
@@ -35,7 +37,19 @@ def test_round_trip_is_self_contained(tmp_path):
     assert not recording.raw.exists() and kept.raw.read_bytes() == b"video"
     assert kept.lines[0].audio.parent == folder and kept.lines[0].audio.read_bytes() == b"audio"
     assert (kept.slides, kept.zooms, kept.colors) == (recording.slides, recording.zooms, recording.colors)
+    assert kept.marks == recording.marks
     assert kept.lines[0].text == "Café “one”" and kept.lines[1] == recording.lines[1]
+
+
+def test_recording_with_the_ring_in_its_footage_has_no_marks_to_draw(tmp_path):
+    """Older versions filmed the ring and pulse, and wrote only their colors."""
+    folder = tmp_path / "recording"
+    saved.save(make(tmp_path), folder)
+    data = json.loads((folder / saved.DATA).read_text())
+    del data["marks"]
+    (folder / saved.DATA).write_text(json.dumps(data))
+    old = saved.load(folder)
+    assert old.marks == [] and old.colors == ("red", "blue")
 
 
 def test_save_replaces_the_last_one_only_if_it_works(tmp_path):

@@ -76,8 +76,8 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
   - `SHOWRUNNER_DRY_RUN=1` also forces a dry run.
 - `render <name-or-path> [--dry-run] [--theme NAME]`: rebuilds the mp4 from the last recording, replacing it. Doesn't need your app, its dev server or the demo script, and costs no credits.
   - `--dry-run` rebuilds the dry run's video.
-  - `--theme` tries another look on the title cards and captions. Without it, the theme it was recorded with is used, including any edits you've made to it since.
-  - The highlight ring and click pulse are part of the footage. If the theme changes their color, `render` warns you that you need to record again to see it.
+  - `--theme` tries another look on the title cards, captions, highlight ring and click pulse. Without it, the theme it was recorded with is used, including any edits you've made to it since.
+  - In a recording made by an older showrunner, the ring and pulse are part of the footage. If the theme changes their color, `render` warns you that you need to record again to see it.
 - `timeline <name-or-path> [--dry-run]`: lists the narration lines, slides and zooms in the last recording, with their times and what your edits call them, and the quiet waits you may want to cut. See [Edits](#edits).
 - `app [--no-open] [--port N]`: opens a page in your browser with two sections. **Videos** is for browsing and playing them, and seeing why the last run of one failed. **Themes** is for creating and editing themes, and choosing the default. New recordings and themes show up by themselves. Runs until you press Ctrl-C, and only on this machine.
 - `theme new <name>`: creates a theme for you to edit.
@@ -93,7 +93,9 @@ A demo defines:
 - `DEMO`: `base_url`, `voice` (`"pr"` or `"client"`), and optionally `auth`, `signed_in_selector`, `allow_remote`, `theme` and `captions` (on by default; `False` turns them off);
 - optionally, `setup(demo)` and `teardown(demo)`.
 
-Inside `run`, `demo.zoom(locator)` and `demo.zoom_out()` move the camera, and `demo.title("Heading", "Subtitle")` shows a full-screen card. The card is one kind of slide: `demo.slide("title", heading="Heading", subtitle="Subtitle")` does the same. Both take `seconds=` (2.5 unless set), or `key=` to speak a narration line over the slide.
+Inside `run`, `demo.highlight(locator)` draws a ring around an element, and `demo.click(locator)` marks the click with a pulse. Both are drawn when the video is built, over everything in the page, and move with any zoom. A ring stays where the element was when you called it, and ends early if the page is left.
+
+`demo.zoom(locator)` and `demo.zoom_out()` move the camera, and `demo.title("Heading", "Subtitle")` shows a full-screen card. The card is one kind of slide: `demo.slide("title", heading="Heading", subtitle="Subtitle")` does the same. Both take `seconds=` (2.5 unless set), or `key=` to speak a narration line over the slide.
 
 Two more kinds say what the app can't show:
 
@@ -210,7 +212,7 @@ The ring and pulse only take their colors from the theme (`--accent`, or `--ring
 | `web.py` | the local web server under the app |
 | `app/` | `showrunner app`: its addresses, the videos with their thumbnails, and the list of themes |
 | `recording/` | runs a demo in the browser, captures it and generates the narration; also keeps the recording and applies edits to it |
-| `video/` | builds the mp4: zooms, title cards, captions, animations, audio; `clock.py` says where each moment of the recording is in the video once cuts are made; also the `check` script |
+| `video/` | builds the mp4: zooms, title cards, captions, highlight rings and click pulses, animations, audio; `clock.py` says where each moment of the recording is in the video once cuts are made; also the `check` script |
 | `components/` | the kinds of slide, a folder each |
 | `themes/` | theme loading, and what the theme editor does to the files |
 | `ui/` | the built page for the app; don't edit it, see below |

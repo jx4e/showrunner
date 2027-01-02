@@ -77,7 +77,8 @@ def teardown(demo):                   # optional; runs even after a failure
 Helpers: `voiceover(key, pad=0.25)` (starts the line, runs the block, waits for
 the line + pad to end), `click(locator, glide_ms=600)` (cursor glides, pulses,
 clicks), `type(locator, text, delay_ms=60)` (click, then human-speed typing),
-`highlight(locator, ms=1500)` (ring around the element), `pause(seconds)`.
+`highlight(locator, ms=1500)` (ring where the element is at that moment; it doesn't follow
+scrolling or movement), `pause(seconds)`.
 `page.goto("/path")` is relative to `base_url`.
 
 Visual helpers:
@@ -141,8 +142,8 @@ and edit themes themselves, in `showrunner app` under Themes. To make one:
    `--png` picture shows the finished state, so check the movement in a dry run.
 4. Set `DEMO["theme"] = "<name>"` so later recordings use it. For a video that's already recorded, don't
    record again: `showrunner render <name> --theme <theme>` (add `--dry-run` for the dry run's video)
-   rebuilds the mp4 in place with new title cards and captions, free and without the app running.
-   If it warns that the ring or click color is part of the footage, only a new `record` changes that.
+   rebuilds the mp4 in place with new title cards, captions, and ring and click colors, free and without the app running.
+   If it warns that an older showrunner has the ring or click color in the footage, only a new `record` changes that.
 
 ## Small changes to a finished video
 
@@ -209,7 +210,7 @@ Rules the runner enforces or the video depends on:
   session goes unnoticed. Set `signed_in_selector` to something only visible when
   signed in.
 - **The cursor overlay is top-frame only.** Content inside iframes won't show
-  the cursor or rings reliably; check the contact sheet if the demo uses iframes.
+  the cursor reliably; check the contact sheet if the demo uses iframes.
 - **Slow steps stay in the video** unless you cut them. Narrate over a wait of a few seconds.
   Leave a longer one (an AI response, a slow API) silent, with no line over it, and cut it
   from the finished recording: see Small changes to a finished video.

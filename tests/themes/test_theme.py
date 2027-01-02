@@ -3,12 +3,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops
 from playwright.sync_api import sync_playwright
 
 from showrunner import cli, paths
 from showrunner.recording import runner
-from showrunner.recording.capture import DEFAULT_ACCENT, cursor_script
 from showrunner.video.overlays import Caption, Slide, render_overlays
 from showrunner.themes.editor import save_png
 from showrunner.themes.theme import Theme, ThemeError, create_theme, find_theme, read_colors, save_default
@@ -97,9 +96,8 @@ def test_new_theme_looks_like_the_default(browser, tmp_path):
     assert draw(Theme(), "a") == draw(find_theme("acme"), "b")
 
 
-def test_default_accent_matches_css(browser, tmp_path):
-    assert read_colors(browser, tmp_path, Theme()) == (DEFAULT_ACCENT, DEFAULT_ACCENT)
-    assert "_COLOR__" not in cursor_script()
+def test_default_ring_and_click_colors(browser, tmp_path):
+    assert read_colors(browser, tmp_path, Theme()) == ("#ff3d71", "#ff3d71")
 
 
 def test_ring_and_click_colors_can_differ(browser, tmp_path):
@@ -223,6 +221,12 @@ def test_broken_theme_is_reported(browser, tmp_path, css, message):
         read_colors(browser, tmp_path, write_theme(css))
 
 
+def bluest(img):
+    """How much more blue than red and green the bluest pixel has."""
+    r, g, b = img.split()
+    return ImageChops.subtract(b, ImageChops.lighter(r, g)).getextrema()[1]
+
+
 def test_record_uses_theme(tmp_path, site_url):
     write_theme(":root { --card-background: #00ff00; --accent: #0000ff; }")
     demo = tmp_path / "themed.py"
@@ -233,9 +237,7 @@ def setup(demo): demo.page.goto("/index.html")
 def run(demo):
     demo.title("Hi", seconds=1)
     with demo.voiceover("a"):
-        demo.page.evaluate("window.__showrunner.ring({{x: 0, y: 0, width: 9, height: 9}}, 900)")
-        ring = demo.page.locator(".__showrunner_ring")
-        assert ring.evaluate("e => getComputedStyle(e).borderTopColor") == "rgb(0, 0, 255)"
+        demo.highlight(demo.page.locator("#inc"), ms=900)
 """)
     out = runner.record(demo, tmp_path / "out", dry_run=True)
     png = tmp_path / "f.png"
@@ -243,6 +245,9 @@ def run(demo):
                     "-frames:v", "1", str(png)], check=True)
     r, g, b = Image.open(png).convert("RGB").getpixel((100, 100))
     assert g > 200 and r < 60 and b < 60
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "1.5", "-i", str(out),
+                    "-frames:v", "1", str(png)], check=True)
+    assert bluest(Image.open(png).convert("RGB")) > 200  # the ring
 
 
 def test_cli_new_and_png(capsys):

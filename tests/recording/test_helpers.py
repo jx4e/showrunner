@@ -61,14 +61,29 @@ def test_type_types(demo):
     assert demo.page.locator("#name").input_value() == "Ada"
 
 
-def test_highlight_ring_appears_and_goes(demo):
+def test_click_and_highlight_are_kept_as_marks_and_not_drawn_in_the_page(demo):
+    page, button = demo.page, demo.page.locator("#inc")
+    elements = "document.querySelectorAll('*').length"
+    before, box = page.evaluate(elements), button.bounding_box()
+    start = demo.capture_elapsed()
+    demo.highlight(button, ms=300)
+    demo.click(button, glide_ms=100)
+    ring, pulse = demo.marks
+    assert (ring.kind, ring.x, ring.y, ring.width, ring.height) == ("ring", *box.values())
+    assert start <= ring.start < start + 0.2 and ring.end - ring.start == pytest.approx(0.3)
+    cursor = _cursor_box(page)
+    assert (pulse.kind, pulse.width, pulse.height) == ("pulse", 0, 0)
+    assert abs(pulse.x - cursor["x"]) < 1 and abs(pulse.y - cursor["y"]) < 1
+    assert ring.end <= pulse.start < demo.capture_elapsed() - 0.1
+    assert page.evaluate(elements) == before
+
+
+def test_ring_ends_when_the_page_is_left_but_not_on_a_change_of_address(demo):
     page = demo.page
-    seen = []
-    # Count ring elements from a background poll via a MutationObserver flag.
-    page.evaluate("""() => { window.__ringSeen = false;
-        new MutationObserver(() => { if (document.querySelector('.__showrunner_ring')) window.__ringSeen = true; })
-          .observe(document.documentElement, {childList: true, subtree: true}); }""")
-    demo.highlight(page.locator("#inc"), ms=600)
-    assert page.evaluate("window.__ringSeen") is True
-    page.wait_for_timeout(500)
-    assert page.locator(".__showrunner_ring").count() == 0
+    page.evaluate("setTimeout(() => history.pushState(null, '', '#there'), 100)")
+    demo.highlight(page.locator("#inc"), ms=300)
+    page.evaluate("setTimeout(() => location.href = 'next.html', 300)")
+    demo.highlight(page.locator("#inc"), ms=1500)
+    assert page.url.endswith("next.html")
+    stayed, left = (m.end - m.start for m in demo.marks)
+    assert stayed == pytest.approx(0.3) and 0.2 < left < 1.2

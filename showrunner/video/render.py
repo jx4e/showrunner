@@ -56,6 +56,9 @@ class Overlay:
     If `animated`, `path` is a video with transparency instead. It plays from `start`, and its
     last frame is held until `end`. If `closes`, it stays until the video's last frame, as `end`
     can round to a frame before that.
+
+    With `on_page`, it is part of the page instead of the video: that is its top left corner in
+    page pixels, and it has as many pixels as the footage does there.
     """
     path: Path
     start: float
@@ -65,6 +68,7 @@ class Overlay:
     fade_out: float = 0.0
     animated: bool = False
     closes: bool = False
+    on_page: tuple[int, int] | None = None
 
 
 def _zoom_filter(zooms: Sequence[Zoom], trim_start: float, fps: int, now: str) -> str:
@@ -87,19 +91,23 @@ def _video_graph(zooms: Sequence[Zoom], overlays: Sequence[Overlay], first_input
                  trim_start: float, fps: int, clock: Clock) -> list[str]:
     """Filter chains from [0:v] to [vout]; overlays are inputs from `first_input` on.
 
+    Those on the page come first, in the recording's own time. Then the cuts and the zooms, so
+    that both treat the footage and them as one. The rest go on top, where `clock` put them.
+
     The frames that are left after a cut keep their time in the recording until the camera has
     moved. So after a cut the view is what it would have been, wherever in a zoom that is.
     """
     now = "in_time" if clock.cuts else f"on/{fps}"
     frame = _zoom_filter(zooms, trim_start, fps, now) if zooms else "scale=1920:1080"
-    footage = f"fps={fps},{frame}"
+    opening = ""
     if clock.cuts:
         early = trim_start + 0.5 / fps  # half a frame, so that rounding can't pick the wrong one
         cut = "+".join(f"gte(t,{a - early:.4f})*lt(t,{b - early:.4f})" for a, b in clock.cuts)
-        footage = (f"fps={fps}:start_time=0,select='not({cut})',{frame}"
-                   f",setpts=N/({fps}*TB)")
-    parts = [f"[0:v]{footage}[v0]"]
-    for i, o in enumerate(overlays):
+        opening, frame = ":start_time=0", f"select='not({cut})',{frame},setpts=N/({fps}*TB)"
+    parts, shown = [f"[0:v]fps={fps}{opening}[page]"], "page"
+
+    def lay(i: int, o: Overlay, place: str) -> None:
+        nonlocal shown
         start, length = max(0.0, o.start - trim_start), o.end - max(o.start, trim_start)
         chain = "format=rgba"
         if o.animated:
@@ -112,10 +120,20 @@ def _video_graph(zooms: Sequence[Zoom], overlays: Sequence[Overlay], first_input
             chain += f",fade=t=out:st={max(0.0, length - o.fade_out):.3f}:d={o.fade_out}:alpha=1"
         parts.append(f"[{first_input + i}:v]{chain},setpts=PTS+{start:.3f}/TB[o{i}]")
         until = "" if o.closes else f"*lt(t,{start + length:.3f})"
-        parts.append(f"[v{i}][o{i}]overlay=x=(W-w)/2:y=H-h-{o.bottom}"
+        parts.append(f"[{shown}][o{i}]overlay={place}"
                      f":eof_action={'repeat' if o.closes else 'pass'}"
-                     f":enable='gte(t,{start:.3f}){until}'[v{i + 1}]")
-    parts.append(f"[v{len(overlays)}]format=yuv420p[vout]")
+                     f":enable='gte(t,{start:.3f}){until}'[v{i}]")
+        shown = f"v{i}"
+
+    for i, o in enumerate(overlays):
+        if o.on_page:
+            lay(i, o, f"x={o.on_page[0]}*W/1920:y={o.on_page[1]}*W/1920")
+    parts.append(f"[{shown}]{frame}[view]")
+    shown = "view"
+    for i, o in enumerate(overlays):
+        if not o.on_page:
+            lay(i, o, f"x=(W-w)/2:y=H-h-{o.bottom}")
+    parts.append(f"[{shown}]format=yuv420p[vout]")
     return parts
 
 
@@ -124,7 +142,8 @@ def mux(video: Path, cues: list[Cue], out: Path, trim_start: float = 0.0, fps: i
         clock: Clock = Clock()) -> Path:
     """Trim `video` to begin at `trim_start`, lay each cue at `cue.start - trim_start`.
 
-    `clock` cuts `video`, and `zooms` with it. `cues` and `overlays` must have been placed by it.
+    `clock` cuts `video`, and `zooms` and the overlays on the page with it. It must already have
+    placed `cues` and the other overlays.
 
     Writes a part file then renames, so a failed mux leaves no mp4 behind. Each call has its own
     part file, so when two build the same mp4 at once the last to finish wins with a whole video.

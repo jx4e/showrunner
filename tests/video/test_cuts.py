@@ -2,6 +2,7 @@
 import array
 import json
 import subprocess
+from dataclasses import replace
 
 import pytest
 from PIL import Image, ImageChops, ImageStat
@@ -10,6 +11,7 @@ from showrunner import cli, paths
 from showrunner.recording import saved
 from showrunner.recording.saved import Line, Recording
 from showrunner.video.clock import FPS, FRAME
+from showrunner.video.marks import Mark
 from showrunner.video.overlays import Slide
 from showrunner.video.render import View, Zoom
 
@@ -173,6 +175,29 @@ def test_the_camera_is_where_it_would_have_been(render, tmp_path):
     assert len(cut) == len(left)
     assert max(difference(x, whole[n]) for x, n in zip(cut, left)) < 3
     assert max(difference(a, b) for a, b in zip(cut, whole)) > 20  # the cuts do matter
+
+
+def test_rings_and_pulses_are_cut_with_the_page_under_them(footage, render):
+    """Times here are the video's without cuts, as in the edits file."""
+    marks = [Mark("ring", 600, 400, 300, 200, 2.0, 4.0), Mark("pulse", 500, 700, 0, 0, 5.0, 5.6),
+             Mark("ring", 300, 500, 200, 100, 6.0, 7.5), Mark("pulse", 900, 600, 0, 0, 9.0, 9.6)]
+    recorded = dict(end=11.0, zooms=[Zoom(3.5, 1.0, View(200, 200, 1200))])
+    # the middle of a ring, a whole pulse, the start of a ring, and nothing but what comes before
+    cuts = [(2.5, 3.0), (4.9, 5.7), (5.9, 6.4), (8.0, 8.7)]
+    on_capture_clock = [replace(m, start=m.start + TRIM, end=m.end + TRIM) for m in marks]
+    drawn = decode(render(footage, *cuts, marks=on_capture_clock, **recorded))
+    plain = decode(render(footage, *cuts, **recorded))
+    times = [n / FPS for n in range(SECONDS * FPS)
+             if not any(a <= n / FPS + 1e-6 < b for a, b in cuts)]
+
+    seen = {t: max(high for _, high in ImageChops.difference(a, b).getextrema())
+            for t, a, b in zip(times, drawn, plain)}
+    for mark, kept in zip(marks, (True, False, True, True)):
+        bright = mark.end - 0.35 if mark.kind == "ring" else mark.start + 0.25
+        during = [seen[t] for t in seen if mark.start + 0.1 < t < bright]
+        assert bool(during) == kept and min(during, default=255) > 25
+    bare = [seen[t] for t in seen if not any(m.start - 0.07 < t < m.end + 0.07 for m in marks)]
+    assert len(bare) > 60 and max(bare) < 12
 
 
 def test_a_slide_gets_shorter_and_the_app_never_flashes(footage, render, tmp_path):

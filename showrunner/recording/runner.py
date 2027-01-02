@@ -200,14 +200,6 @@ def _run_demo(module: ModuleType, demo: Demo, out_dir: Path) -> float:
     return end
 
 
-def _colors_in_footage(demo: Demo, colors: tuple[str, str], end: float) -> tuple[str, str]:
-    """Blank out a color nothing was drawn in on camera: a new theme can change it freely."""
-    start = demo.first_cue_at or 0.0
-    ring, pulse = (color if any(a < end and b > start for a, b in drawn) else ""
-                   for color, drawn in zip(colors, (demo.rings, demo.pulses)))
-    return ring, pulse
-
-
 def _keep(recording: saved.Recording, folder: Path) -> bool:
     try:
         saved.save(recording, folder)
@@ -243,10 +235,9 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool,
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True, args=LAUNCH_ARGS)
             try:
-                colors = read_colors(browser, work, theme)
+                read_colors(browser, work, theme)  # stop now if the theme is broken
                 capture, context, page = Capture.new_context(
-                    browser, work, storage_state, base_url=base_url, scale=ZOOM_SCALE,
-                    colors=colors)
+                    browser, work, storage_state, base_url=base_url, scale=ZOOM_SCALE)
                 if auth:
                     _install_auth_check(page, auth, base_url, cfg.get("signed_in_selector"))
                 refused = [] if allow_remote else _install_remote_guard(context, page)
@@ -272,7 +263,7 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool,
                     lines=[saved.Line(key, text, *demo.spoken[key], audio=lines[key][0])
                            for key, text in module.NARRATION],
                     slides=demo.slides, zooms=demo.zooms, captions=cfg.get("captions", True),
-                    theme=theme.name, colors=_colors_in_footage(demo, colors, end))
+                    theme=theme.name, marks=demo.marks)
                 kept_in = saved.folder_for(out_dir, dry_run)
                 try:
                     result = edits.edited(recording, changes)
