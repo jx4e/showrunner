@@ -18,7 +18,7 @@ from pathlib import Path
 from playwright.sync_api import Browser, Page
 
 from ..themes.theme import Theme, show
-from .animation import HEIGHT, SEEK, WIDTH, film, stopped_page
+from .animation import HEIGHT, SEEK, WIDTH, film, settle, stopped_page
 from .clock import FPS, FRAME, Clock
 from .overlays import CAPTION_BOTTOM, Caption
 from .render import Overlay, View, Zoom, view_at
@@ -58,8 +58,10 @@ DRAW = f"""ms => {{
 }}"""
 
 # The size of each label. Text that wraps leaves its box as wide as it may be, so the box is made
-# to fit the longest line.
+# to fit the longest line. The lines are measured as drawn, so without any scaling by the theme.
 FIT = """() => [...document.querySelectorAll('.callout')].map((label) => {
+  for (const way of ['transition', 'transform', 'scale', 'rotate'])
+    label.style.setProperty(way, 'none', 'important');
   const text = document.createRange();
   text.selectNodeContents(label);
   const lines = [...text.getClientRects()], style = getComputedStyle(label);
@@ -202,6 +204,7 @@ def _sizes(page: Page, work: Path, theme: Theme, callouts: Sequence[Callout],
 
     show(page, work, theme, column("callout", [x.text for x in callouts])
          + column("caption", [x.text for x in captions]))
+    settle(page)  # a label that grows is placed by its final size
     labels = page.evaluate(FIT)
     shown = page.evaluate("[...document.querySelectorAll('.caption')].map("
                           "x => [x.offsetWidth, x.offsetHeight])")

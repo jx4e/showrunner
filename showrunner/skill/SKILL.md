@@ -347,7 +347,7 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | `... slide: step N is set to ...` / `steps is a list of N ...` / `steps: number N ...` | The `steps` of that `demo.slide` are past its end, more than it has, or out of order. Fix or leave out the time; the rest are spread |
 | `'chart' slide: ...` | The values can't be drawn honestly or readably: the message says which one and why. The recording was kept: correct `values` in `<name>.edits.json` (give all of them, as they replace the old ones), run `showrunner render <name>`, and change the demo script to match |
 | `callout ...: there is no room for it` | Its element nearly fills the view, or other callouts are in the way. The recording was kept: shorten the text, remove it or lower the zoom's `scale` in `<name>.edits.json` and run `showrunner render <name>`, and change the demo script to match. To point at something smaller, `record` again |
-| `callout ... is outside a voiceover block` / `has ... characters` / `isn't visible` | That `demo.callout` call is wrong: the message says what to change |
+| `callout ... is outside a voiceover block` / `has ... characters` / `isn't visible` / `seconds must be more than 0` | That `demo.callout` call is wrong: the message says what to change |
 | `callout ... isn't in the video` | The camera was zoomed in elsewhere all the time it showed. Move the callout or the zoom |
 | `no theme ...` / `theme ... couldn't load` | Wrong theme name, or `theme.css` points at a font or image that isn't in its folder |
 | Long silence in the final | A slow step without narration over it: cut it (`cuts` in `<name>.edits.json`), or extend the line covering it |

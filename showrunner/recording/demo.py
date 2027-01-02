@@ -226,6 +226,8 @@ class Demo:
         slide covers it, and points at where the element was when this was called.
         """
         check_text(text)
+        if seconds is not None and not seconds > 0:
+            raise CalloutError(f"callout {text!r}: seconds must be more than 0, got {seconds!r}")
         if seconds is None and not self._speaking:
             raise CalloutError(f"callout {text!r} is outside a voiceover block, so it has no end; "
                                "move it into one, or give it seconds=")

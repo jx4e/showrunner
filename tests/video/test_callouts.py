@@ -8,6 +8,7 @@ from playwright.sync_api import sync_playwright
 from showrunner.recording.capture import LAUNCH_ARGS
 from showrunner.themes.theme import Theme
 from showrunner.video import callouts
+from showrunner.video.animation import stopped_page
 from showrunner.video.callouts import Box, Callout, CalloutError, check_text, render_callouts
 from showrunner.video.clock import FPS, Clock
 from showrunner.video.overlays import Caption, Slide, render_overlays
@@ -189,6 +190,26 @@ def test_long_text_wraps_and_markup_is_only_text(browser, tmp_path):
     assert width < 340 and height > line + 30  # no wider than its longer line
     (width, _), _ = label_size(browser, tmp_path, "<b>One</b>")
     assert width > label_size(browser, tmp_path, "One")[0][0] + 60
+
+
+@pytest.mark.parametrize("css", [
+    "@keyframes pop { from { transform: scale(.2); opacity: 0 } }"
+    ".callout { animation: pop .3s ease-out both; }",
+    "@keyframes grow { from { padding: 0; font-size: 10px } }"
+    ".callout { animation: grow .3s both; }",
+    "@keyframes pulse { from { scale: .5 } } .callout { animation: pulse 1s infinite; }",
+    ".callout { transform: scale(.8); transition: transform 1s; }",
+])
+def test_a_label_the_theme_scales_or_animates_has_room_for_its_text(browser, tmp_path, css):
+    def size(theme):
+        context = browser.new_context()
+        try:
+            callout = Callout("One click", 0, 0, 10, 10, 0, 1)
+            return callouts._sizes(stopped_page(context), tmp_path, theme, [callout], [])[0]
+        finally:
+            context.close()
+
+    assert size(theme(tmp_path, css)) == size(Theme())
 
 
 def test_room_for_captions_is_measured_in_the_theme(browser, tmp_path):
