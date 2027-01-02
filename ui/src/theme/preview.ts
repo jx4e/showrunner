@@ -5,8 +5,8 @@ const PROPS = { font: 'fontFamily', size: 'fontSize', weight: 'fontWeight', colo
   background: 'background', logo: 'content', place: 'position' } as const;
 const PROBES = { font: ['a', 'b'], size: ['11px', '12px'], weight: ['300', '800'], color: ['red', 'blue'],
   align: ['left', 'right'], background: ['red', 'blue'], logo: ['none', 'url("data:,")'], place: ['above', 'top'] } as const;
-const OUTLINE_GAP = { heading: 12, subtitle: 12, caption: 8, ring: 16, click: 12, card: -6 };
-const CLICKABLE = ['heading', 'subtitle', 'caption', 'ring', 'click', 'card'] as const;
+const OUTLINE_GAP = { heading: 12, subtitle: 12, caption: 8, callout: 8, ring: 16, click: 12, card: -6 };
+const CLICKABLE = ['heading', 'subtitle', 'caption', 'callout', 'ring', 'click', 'card'] as const;
 const PICK = '#2f6fed';
 export const SYSTEM_FONT = 'System';
 
@@ -110,7 +110,7 @@ export class Preview {
       range.selectNodeContents(this.doc.getElementById(id)!);
       return range.getBoundingClientRect();
     }
-    const el = { all: '', card: '.card', caption: '#caption', ring: '#ring', click: '#pulse' }[id];
+    const el = { all: '', card: '.card', caption: '#caption', callout: '.callout', ring: '#ring', click: '#pulse' }[id];
     return el ? this.doc.querySelector(el)!.getBoundingClientRect() : null;
   }
 

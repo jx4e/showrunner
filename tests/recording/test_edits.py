@@ -10,6 +10,7 @@ from showrunner.recording import edits, runner, saved
 from showrunner.recording.edits import EditsError, apply, load
 from showrunner.recording.saved import Line, Recording
 from showrunner.recording.timeline import describe
+from showrunner.video.callouts import Callout
 from showrunner.video.overlays import FADE, Slide
 from showrunner.video.render import View, Zoom
 
@@ -254,6 +255,12 @@ TITLE = '"component": "title"'
     ('{"add_zooms": [{"line": "a"}]}', "add_zooms number 1 needs 'scale'"),
     ('{"add_zooms": [{"line": "a", "scale": 2}, {"scale": 2}]}', "number 2 needs 'line'"),
     ('{"add_zooms": [{"line": "a", "scale": 2, "remove": true}]}', "can't have 'remove'"),
+    ('{"callouts": {"a/zoom1": {"remove": true}}}', "'a/zoom1' isn't a callout"),
+    ('{"callouts": {"a/callout1": {}}}', 'write {"text": "New words"} or {"remove": true}'),
+    ('{"callouts": {"a/callout1": {"text": "x", "remove": true}}}', 'write {"text"'),
+    ('{"callouts": {"a/callout1": {"remove": false}}}', 'write {"text"'),
+    ('{"callouts": {"a/callout1": {"text": 5}}}', "needs some text"),
+    ('{"callouts": {"a/callout1": {"text": "' + "x" * 61 + '"}}}', "at most 60"),
     ('{"cuts": {"from": 1, "to": 2}}', "cuts must be a list"),
     ('{"cuts": [[1, 2]]}', "cuts number 1 must be an object"),
     ('{"cuts": [{"from": 1}]}', "cuts number 1 needs 'to'"),
@@ -301,6 +308,20 @@ def test_timeline_shows_references_times_and_edits(tmp_path):
         '  10.00  c: "Gamma.", 2.00 s',
         '         +0.00  c/slide1: title {"heading": "New", "subtitle": ""}, 2.50 s [edited]',
         '  13.00  (end)']
+
+
+def test_callouts_are_listed_reworded_and_removed(tmp_path):
+    shown = [Callout("One", 10, 20, 30, 40, 3.5, 5.0), Callout("Two", 1, 2, 3, 4, 4.0, 5.0),
+             Callout("Three", 1, 2, 3, 4, 8.0, 11.0)]
+    recording = made(callouts=shown)
+    result = apply(recording, edit(tmp_path, cuts=[{"from": 9, "to": 10}], callouts={
+        "a/callout1": {"text": "Uno"}, "a/callout2": {"remove": True}, "b/callout2": {"text": "x"}}))
+    assert result.recording.callouts == [Callout("Uno", 10, 20, 30, 40, 3.5, 5.0), shown[2]]
+    assert result.skipped == ["callout 'b/callout2': 'b' has no callout2"]
+    assert result.recording.zooms == recording.zooms
+    assert [x.strip() for x in describe(recording, result).splitlines() if "/callout" in x] == [
+        '+0.50  a/callout1: "Uno", 1.50 s [edited]', '+1.00  a/callout2: "Two", 1.00 s [removed]',
+        '+0.00  b/callout1: "Three", 3.00 s [2.00 s left]']
 
 
 def cut_up(tmp_path, *cuts, **changes):

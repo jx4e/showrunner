@@ -2,6 +2,7 @@
 import json
 
 from ..components.component import find_component
+from ..video.callouts import Callout
 from ..video.clock import Clock
 from ..video.overlays import Slide
 from ..video.render import WIDTH, Zoom
@@ -12,7 +13,7 @@ QUIET = 2.0  # seconds; `showrunner check` calls 2.5 a gap
 
 
 def describe(recording: Recording, edited: Edited) -> str:
-    """Each narration line, then the slides and zooms that follow it, with the edits made.
+    """Each narration line, then the slides, zooms and callouts that follow it, with the edits made.
 
     Lines, cuts and quiet waits are timed from the start of the recording, and the rest (`+`) from
     the start of their line. Where cuts or new wording make the time in the video differ, that is
@@ -72,8 +73,8 @@ def _json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def _end(item: Slide | Zoom) -> float:
-    return item.end if isinstance(item, Slide) else item.start + item.duration
+def _end(item: Slide | Zoom | Callout) -> float:
+    return item.start + item.duration if isinstance(item, Zoom) else item.end
 
 
 def _in_video(clock: Clock, zero: float, start: float, end: float) -> str:
@@ -85,7 +86,7 @@ def _in_video(clock: Clock, zero: float, start: float, end: float) -> str:
 
 
 def _left(clock: Clock, start: float, end: float) -> str:
-    """What the edits make of the length of a slide, a zoom's movement or a wait."""
+    """What the edits make of the length of a slide, a zoom's movement, a callout or a wait."""
     removed = clock.removed(start, end)
     if not removed:
         return ""
@@ -101,6 +102,8 @@ def _details(part: Part) -> str:
                     for name, x in find_component(item.component).settings.items()}
         return (f"{item.component} {_json(settings)}, {item.end - item.start:.2f} s"
                 + (f", steps {_json(item.steps)}" if item.steps else ""))
+    if isinstance(item, Callout):
+        return f"{_json(item.text)}, {item.end - item.start:.2f} s"
     x, y = item.view.center
     return (f"scale {WIDTH / item.view.width:.4g}, x {x:.0f}, y {y:.0f}, "
             f"seconds {item.duration:g}")

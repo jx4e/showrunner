@@ -6,7 +6,7 @@ export interface Setting {
   label: string;
   kind: Kind;
   /** The computed style to read, if not the kind's usual one. */
-  prop?: 'borderTopLeftRadius' | 'height';
+  prop?: 'borderTopLeftRadius' | 'borderTopColor' | 'height';
   /** It is the logo's, which the card draws as its ::before. */
   ofLogo?: true;
   min?: number;
@@ -21,10 +21,10 @@ export interface Part {
   settings: Setting[];
 }
 
-export type PartId = 'all' | 'card' | 'heading' | 'subtitle' | 'caption' | 'ring' | 'click';
+export type PartId = 'all' | 'card' | 'heading' | 'subtitle' | 'caption' | 'callout' | 'ring' | 'click';
 export type SampleId = 'heading' | 'subtitle' | 'caption';
 
-const text = (part: SampleId, min: number, max: number): Setting[] => [
+const text = (part: SampleId | 'callout', min: number, max: number): Setting[] => [
   { name: `--${part}-font`, label: 'Font', kind: 'font' },
   { name: `--${part}-size`, label: 'Size', kind: 'size', min, max },
   { name: `--${part}-weight`, label: 'Weight', kind: 'weight' },
@@ -38,7 +38,7 @@ export const PARTS: Record<PartId, Part> = {
     settings: [
       { name: '--font', label: 'Font', kind: 'font' },
       { name: '--text', label: 'Text color', kind: 'color' },
-      { name: '--accent', label: 'Highlight and click color', kind: 'color' },
+      { name: '--accent', label: 'Highlight, click and arrow color', kind: 'color' },
     ],
   },
   card: {
@@ -61,6 +61,17 @@ export const PARTS: Record<PartId, Part> = {
       ...text('caption', 24, 64),
       { name: '--caption-background', label: 'Background', kind: 'background' },
       { name: '--caption-radius', label: 'Corner rounding', kind: 'size', prop: 'borderTopLeftRadius', min: 0, max: 40 },
+    ],
+  },
+  callout: {
+    label: 'Callout',
+    hint: 'A label that points at something in the app.',
+    el: '.callout',
+    settings: [
+      ...text('callout', 24, 48),
+      { name: '--callout-background', label: 'Background', kind: 'background' },
+      { name: '--callout-radius', label: 'Corner rounding', kind: 'size', prop: 'borderTopLeftRadius', min: 0, max: 40 },
+      { name: '--callout-arrow', label: 'Arrow and border color', kind: 'color', prop: 'borderTopColor' },
     ],
   },
   ring: {

@@ -43,3 +43,11 @@ def test_a_hold_moves_what_follows_it_and_works_with_cuts():
     assert [clock.at(x) for x in at] == pytest.approx(list(at.values()))
     assert clock.span(0, 1.5) == (0, 3.5)  # goes on for longer
     assert clock.span(2, 5) is None and clock.removed(0, 10) == pytest.approx(1.5)
+
+
+def test_the_recorded_moment_of_each_frame_of_the_video():
+    """Every frame that is kept comes once, in order, and the one that is held again and again."""
+    clock = Clock(((2.0, 3.0), (4.0, 4.5)), ((1.0, 0.5), (2.0, 0.2)))  # the second meets a cut
+    frames = [round(clock.recorded(n * FRAME) * FPS) for n in range(round(clock.at(6.0) * FPS))]
+    assert frames == [*range(30), *[29] * 15, *range(30, 60), *[59] * 6, *range(90, 120),
+                      *range(135, 180)]

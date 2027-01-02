@@ -41,6 +41,26 @@ class Clock:
         """A moment that was cut out is where the sections on either side of it now meet."""
         return moment - self.removed(-math.inf, moment)
 
+    def recorded(self, moment: float) -> float:
+        """Which moment of the recording is at this time of the video: `at`, backwards.
+
+        All of a hold is the frame that it repeats. `moment` is that of a frame, so being up to
+        half a frame out can't matter.
+        """
+        changes = sorted([*((a, False, b - a) for a, b in self.cuts),
+                          *((at, True, seconds) for at, seconds in self.holds)],
+                         key=lambda x: (x[0], not x[1]))  # a hold is before the cut it meets
+        for at, is_hold, seconds in changes:
+            if moment + FRAME / 2 < at:
+                break
+            if not is_hold:
+                moment += seconds
+            elif moment + FRAME / 2 < at + seconds:
+                return at - FRAME
+            else:
+                moment -= seconds
+        return moment
+
     def span(self, start: float, end: float) -> tuple[float, float] | None:
         """Where something shown from `start` to `end` is now, or None if it was cut out."""
         removed = self.removed(start, end)

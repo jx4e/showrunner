@@ -123,7 +123,7 @@ def test_css_is_hidden_until_advanced(page, css):
 
 @pytest.mark.parametrize("selector,title", [
     ("#heading", "Heading"), ("#subtitle", "Subtitle"), ("#caption", "Caption"),
-    ("#ring", "Highlight"), ("#pulse", "Click"), ("table", "Everything")])
+    ("#ring", "Highlight"), ("#pulse", "Click"), (".callout", "Callout"), ("table", "Everything")])
 def test_clicking_a_part_selects_it(page, selector, title):
     click_on(page, selector)
     expect(page.get_by_role("heading", level=2)).to_have_text(title)

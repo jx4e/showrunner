@@ -5,6 +5,7 @@ from playwright.sync_api import Browser
 
 from ..recording.saved import Recording
 from ..themes.theme import Theme
+from .callouts import render_callouts
 from .clock import Clock
 from .marks import render_marks
 from .overlays import caption_cues, render_overlays
@@ -21,9 +22,11 @@ def compose(browser: Browser, work: Path, recording: Recording, theme: Theme, ou
     captions = caption_cues([(x.key, x.text) for x in recording.lines], spoken
                             ) if recording.captions else []
     marks = render_marks(browser, work, recording.marks, recording.trim_start, recording.end, theme)
+    callouts = render_callouts(browser, work, recording.callouts, captions, recording.zooms,
+                               recording.trim_start, recording.end, theme, clock)
     overlays = render_overlays(browser, work, recording.slides, captions, recording.end, theme,
                                list(spoken.values()), clock)
     cues = [Cue(x.audio, spoken[x.key][0]) for x in recording.lines
             if x.audio is not None and x.key in spoken]
     return mux(recording.raw, cues, out, trim_start=recording.trim_start,
-               zooms=recording.zooms, overlays=[*marks, *overlays], clock=clock)
+               zooms=recording.zooms, overlays=[*marks, *callouts, *overlays], clock=clock)

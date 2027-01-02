@@ -34,6 +34,13 @@
   --ring-color: var(--accent);
   --click-color: var(--accent);
   --chart-color: var(--accent);             /* a chart's bars or line */
+  --callout-font: var(--font);
+  --callout-size: 32px;
+  --callout-weight: 600;
+  --callout-color: var(--caption-color);
+  --callout-background: var(--caption-background);
+  --callout-radius: var(--caption-radius);
+  --callout-arrow: var(--accent);           /* and the label's border: a plain color */
 }
 
 .card, .caption { box-sizing: border-box; font-family: var(--font); color: var(--text); text-wrap: balance; }
@@ -50,6 +57,19 @@
   font-family: var(--caption-font); font-size: var(--caption-size); font-weight: var(--caption-weight);
   color: var(--caption-color); line-height: 1.35; text-align: center; background: var(--caption-background);
 }
+
+/* A label that points at something in the app; see video/callouts.py. */
+.callout {
+  box-sizing: border-box; max-width: 440px; padding: 10px 22px; overflow-wrap: anywhere;
+  border: 4px solid var(--callout-arrow); border-radius: var(--callout-radius);
+  font-family: var(--callout-font); font-size: var(--callout-size); font-weight: var(--callout-weight);
+  color: var(--callout-color); line-height: 1.3; text-align: center; text-wrap: balance;
+  background: var(--callout-background); box-shadow: 0 0 0 2px rgba(255, 255, 255, .8), 0 4px 18px rgba(0, 0, 0, .35);
+}
+/* Two paths: the one below gives the arrow a light edge, so it shows on any color. */
+.callout-arrow { filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .5)); }
+.callout-arrow path { fill: none; stroke: var(--callout-arrow); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.callout-arrow path:first-child { stroke: rgba(255, 255, 255, .8); stroke-width: 10; }
 
 /* Laid on the app, each inside a box over what it marks; see video/marks.py. */
 .ring, .pulse { position: absolute; box-sizing: border-box; pointer-events: none; }

@@ -49,6 +49,18 @@ class Zoom:
     view: View
 
 
+def view_at(zooms: Sequence[Zoom], moment: float) -> View:
+    """What the camera shows at `moment` on the capture clock: _zoom_filter's sum, in Python."""
+    at, x, y, width = View(), 0.0, 0.0, float(WIDTH)
+    for z in zooms:
+        p = min(max((moment - z.start) / max(z.duration, 0.001), 0.0), 1.0)
+        p = p * p * (3 - 2 * p)
+        x, y = x + (z.view.x - at.x) * p, y + (z.view.y - at.y) * p
+        width += (z.view.width - at.width) * p
+        at = z.view
+    return View(x, y, width)
+
+
 @dataclass(frozen=True)
 class Overlay:
     """A PNG shown from `start` to `end` (capture clock), centred, `bottom` px from the bottom.
@@ -126,7 +138,8 @@ def _video_graph(zooms: Sequence[Zoom], overlays: Sequence[Overlay], first_input
             chain += f",fade=t=in:st=0:d={o.fade_in}:alpha=1"
         if o.fade_out:
             chain += f",fade=t=out:st={max(0.0, length - o.fade_out):.3f}:d={o.fade_out}:alpha=1"
-        parts.append(f"[{first_input + i}:v]{chain},setpts=PTS+{start:.3f}/TB[o{i}]")
+        # in microseconds, as setpts would round the start down to a whole frame of the overlay's
+        parts.append(f"[{first_input + i}:v]{chain},settb=AVTB,setpts=PTS+{start:.3f}/TB[o{i}]")
         until = "" if o.closes else f"*lt(t,{start + length:.3f})"
         parts.append(f"[{shown}][o{i}]overlay={place}"
                      f":eof_action={'repeat' if o.closes else 'pass'}"
