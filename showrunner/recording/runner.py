@@ -4,7 +4,7 @@ Order of work in `record`, chosen so the video never freezes and a failure never
 leaves a misleading mp4 behind (a mistake in the edits file stops it before any of this):
 
 1. delete error.txt and error.png; any failure after this writes error.txt;
-2. load the script and check its URL (localhost, reachable);
+2. load the script and check the images it names and its URL (localhost, reachable);
 3. resolve ALL narration audio (synthesize, or estimate in dry run), new wording in the
    edits too, before the screencast starts - a blocking network call during capture
    freezes frames. Then delete the previous output of the variant being produced (<name>.mp4
@@ -16,6 +16,7 @@ leaves a misleading mp4 behind (a mistake in the edits file stops it before any 
 5. keep the recording, without the edits (see saved.py), replacing the last one only now
    that all went well, or if all but a slide or callout did: an edit can fix that without recording again.
 """
+import ast
 import importlib.util
 import os
 import re
@@ -32,7 +33,8 @@ from urllib.parse import urlparse
 from playwright.sync_api import Page, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from ..components.component import ComponentError
+from ..components import images
+from ..components.component import ComponentError, find_component
 from ..paths import AUTH_DIR
 from ..themes.theme import find_theme, read_colors
 from ..video.callouts import CalloutError
@@ -84,7 +86,32 @@ def load_demo(path: Path) -> ModuleType:
         if key in seen:
             raise NarrationError(f"{path.name}: duplicate narration key {key!r}")
         seen.add(key)
+    for image in images_named(path):
+        images.read(image)
     return module
+
+
+def images_named(script: Path) -> list[Path]:
+    """The image files written out in the script's `slide` calls, to find a wrong one before
+    recording. One that the script works out is checked when its slide starts."""
+    found: list[Path] = []
+    for call in ast.walk(ast.parse(script.read_bytes())):
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                and call.func.attr == "slide" and call.args):
+            continue
+        try:
+            component = find_component(ast.literal_eval(call.args[0]))
+        except (ValueError, ComponentError):
+            continue
+        for given in call.keywords:
+            if given.arg in component.settings and component.is_image(given.arg):
+                try:
+                    value = ast.literal_eval(given.value)
+                except ValueError:
+                    continue
+                settings = component.check_some({given.arg: value})
+                component.with_images(settings, lambda x: found.append(script.parent / x))
+    return found
 
 
 def _guard_url(base_url: str, allow_remote: bool) -> None:
@@ -242,12 +269,13 @@ def _record(module: ModuleType, name: str, video: Path, dry_run: bool,
             browser = pw.chromium.launch(headless=True, args=LAUNCH_ARGS)
             try:
                 read_colors(browser, work, theme)  # stop now if the theme is broken
+                images.check_all(browser, images_named(Path(module.__file__)))
                 capture, context, page = Capture.new_context(
                     browser, work, storage_state, base_url=base_url, scale=ZOOM_SCALE)
                 if auth:
                     _install_auth_check(page, auth, base_url, cfg.get("signed_in_selector"))
                 refused = [] if allow_remote else _install_remote_guard(context, page)
-                demo = Demo(page, capture, lines, base_url)
+                demo = Demo(page, capture, lines, base_url, Path(module.__file__).parent, work)
                 try:
                     try:
                         end = _run_demo(module, demo, out_dir)

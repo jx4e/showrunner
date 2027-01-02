@@ -2,6 +2,7 @@
 import subprocess
 
 import pytest
+from PIL import Image
 
 from showrunner import paths
 from showrunner.recording import saved
@@ -33,6 +34,22 @@ def home(tmp_path, monkeypatch):
         monkeypatch.setattr(paths, name, tmp_path / "home" / folder)
     paths.DEMOS_DIR.mkdir(parents=True)
     return tmp_path / "home"
+
+
+@pytest.fixture
+def pictured(tmp_path):
+    """A diagram, a comparison of two images and one image, to keep a recording of instead."""
+    files = [tmp_path / name for name in ("old.png", "new.png", "logo.svg")]
+    Image.new("RGB", (1200, 800), "#c33").save(files[0])
+    Image.new("RGB", (1200, 800), "#3a3").save(files[1])
+    files[2].write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><script>1'
+                        '</script><circle cx="20" cy="10" r="10" fill="#fc0"/></svg>')
+    return [Slide("diagram", {"flow": ["Browser -> API", "API -> Email"], "heading": "How"}, ZERO,
+                  ZERO + 2.5),
+            Slide("compare", {"images": ["old.png", "new.png"]}, ZERO + 5, ZERO + 8,
+                  images=files[:2]),
+            Slide("image", {"file": "logo.svg", "caption": "Acme"}, ZERO + 11, END,
+                  images=files[2:])]
 
 
 @pytest.fixture

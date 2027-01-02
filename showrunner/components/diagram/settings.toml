@@ -1,0 +1,6 @@
+[heading]
+type = "text"
+default = ""
+
+[flow]
+type = "a list of texts"

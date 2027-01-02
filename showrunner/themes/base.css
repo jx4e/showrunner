@@ -34,6 +34,8 @@
   --ring-color: var(--accent);
   --click-color: var(--accent);
   --chart-color: var(--accent);             /* a chart's bars or line */
+  --diagram-color: var(--accent);           /* a diagram's arrows and the edges of its boxes */
+  --image-panel: var(--heading-color);      /* behind an image shown with panel=True */
   --callout-font: var(--font);
   --callout-size: 32px;
   --callout-weight: 600;

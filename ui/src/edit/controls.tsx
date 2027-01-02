@@ -52,7 +52,8 @@ function CaptionPart({ session, line }: { session: EditSession; line: Line }) {
   </Part>;
 }
 
-const NAMES: Record<string, string> = { title: 'Title card', bullets: 'Bullet slide', number: 'Number slide', chart: 'Chart slide' };
+const NAMES: Record<string, string> = { title: 'Title card', bullets: 'Bullet slide', number: 'Number slide', chart: 'Chart slide',
+  diagram: 'Diagram slide', compare: 'Before and after slide', image: 'Image slide' };
 const named = (name: string) => `${name[0]!.toUpperCase()}${name.slice(1)}`;
 
 function SlideField({ session, slide, field }: { session: EditSession; slide: SlidePart; field: Field }) {
@@ -74,6 +75,7 @@ function SlideEditor({ session, slide }: { session: EditSession; slide: SlidePar
     {slide.fields.map((field) => <SlideField key={field.name} session={session} slide={slide} field={field} />)}
     {problem && <Text as="p" className="wrong">The video can't be made like this: {problem}.</Text>}
     {slide.component === 'chart' && <Hint>The chart's values and type can't be changed here.</Hint>}
+    {slide.hasImages && <Hint>Images are copied into the recording, so they can't be changed here. Change them in the demo script and record again.</Hint>}
   </Part>;
 }
 

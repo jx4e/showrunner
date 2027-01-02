@@ -356,3 +356,39 @@ def test_says_what_the_preview_leaves_out(url, keep, file):
     assert now["plan"]["keep"] == before["keep"] and len(now["zooms"]) == 2
     code, _ = make(url, [["captions", "b"], "Second."])
     assert code == 200 and json.loads(file.read_text())["narration"]["a"] == "Other words."
+
+
+def test_image_slides_can_be_reworded_but_their_images_cannot_change(url, keep, file, pictured):
+    keep(slides=pictured)
+    now = state(url)
+    fields = [[(x["name"], x["value"]) for x in slide["fields"]] for slide in now["slides"]]
+    assert fields == [[("heading", "How"), ("flow", ["Browser -> API", "API -> Email"])],
+                      [("heading", ""), ("labels", ["Before", "After"]), ("values", [])],
+                      [("caption", "Acme")]]
+    assert [x["hasImages"] for x in now["slides"]] == [False, True, True]
+    at = ["slides", "c/slide1"]
+    for name, value in (("file", "other.png"), ("file", "../../../.env")):
+        code, answer = make(url, [[*at, "component"], "image"], [[*at, "settings", name], value])
+        assert code == 400 and "change it in the demo script and record again" in answer["error"]
+    assert not file.exists()
+    code, _ = make(url, [[*at, "component"], "image"], [[*at, "settings", "caption"], "Hi"])
+    assert code == 200 and json.loads(file.read_text())["slides"]["c/slide1"]["settings"] == {
+        "caption": "Hi"}
+
+
+def test_only_the_images_of_the_recording_are_served(url, keep, pictured):
+    out_dir = keep(slides=pictured)
+    keep(name="other")
+    [address] = [x["draw"]["settings"]["file"] for x in state(url)["plan"]["overlays"]
+                 if x["id"] == "c/slide1"]
+    with urllib.request.urlopen(url + address[1:]) as r:
+        assert r.read() == (out_dir / "recording.dry" / "logo.svg").read_bytes()
+        assert r.headers["Content-Security-Policy"] == "sandbox"  # its script, opened as a page
+    folder = address[1:].rpartition("/")[0]
+    with urllib.request.urlopen(f"{url}{folder}/old.png") as r:
+        assert r.status == 200
+    (out_dir / "recording.dry" / "extra.png").write_bytes(b"x")
+    for name in ("raw.mp4", "recording.json", "extra.png", "..%2f..%2fshown.py", "%2fetc%2fpasswd"):
+        assert ask(f"{url}{folder}/{name}")[0] == 404, name
+    assert ask(url + address[1:].replace("shown", "other"))[0] == 404
+    assert ask(url + address[1:], Origin="https://evil.example")[0] == 403

@@ -12,6 +12,7 @@ import shlex
 import threading
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 from .. import paths
 from ..components.component import ComponentError, find_component
@@ -260,7 +261,8 @@ class VideoEditor:
                         for what, (_, at) in zip(result.skipped, result.reasons)],
             "others": [{"kind": other, "skipped": edits.apply(found, changes).skipped}
                        for other in KINDS if other != kind and (found := self._other(other))],
-            "plan": plan(result, [x.ref for x in slides], theme),
+            "plan": plan(result, [x.ref for x in slides], theme,
+                         f"/edit/{quote(self.name, safe='')}/{kind}/image/{stamp:x}"),
             "render": self.renders.state(self.out_dir, kind == "dry")}
 
     def _other(self, kind: str) -> Recording | None:
@@ -301,7 +303,8 @@ def _contents(recording: Recording, changes: Edits, result: Edited) -> dict:
         about = {"ref": part.ref, "line": part.line, "change": part.change}
         if isinstance(item, Slide):
             slides.append({**about, **span(item.start, item.end), "component": item.component,
-                           "fields": _fields(item, recorded[part.ref])})
+                           "fields": _fields(item, recorded[part.ref]),
+                           "hasImages": bool(item.images)})
         elif isinstance(item, Zoom):
             x, y = item.view.center
             zooms.append({**about, **span(item.start, item.start + item.duration), "x": x, "y": y,

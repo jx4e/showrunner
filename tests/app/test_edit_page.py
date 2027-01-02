@@ -427,6 +427,49 @@ def test_the_video_is_what_the_preview_showed(context, url, file, keep):
     assert min(wrong.values()) > 30, wrong  # so they were told apart
 
 
+def test_slides_with_images_and_diagrams(context, url, file, keep, pictured):
+    """They look as they will in the video, in a theme of their own, and their text can change."""
+    keep(slides=pictured)
+    css = create_theme("acme")
+    css.write_text(":root { --card-background: #fff; --heading-color: #111; --accent: #06f; }")
+    file.write_text('{"theme": "acme"}')
+    page = context.new_page()
+    page.set_viewport_size({"width": 2400, "height": 1500})
+    open_editor(page, url)
+    item(page, "Slide at 0:11.0").click()
+    page.get_by_label("Caption", exact=True).fill("Acme Ltd")
+    page.get_by_text("Images are copied into the recording").wait_for()
+    item(page, "Slide at 0:00.0").click()
+    expect(page.get_by_text("Images are copied")).to_have_count(0)
+    page.get_by_label("Flow 1").fill("Browser")
+    page.get_by_text("\"Browser\" has no arrow").wait_for()
+    page.get_by_label("Flow 1").fill("Browser -> Server")
+    page.get_by_text("\"Browser -> Server\"").wait_for(state="detached")
+    page.get_by_label("Flow 2").fill("Server -> Email")
+    is_saved(page)
+    subprocess.run([sys.executable, "-m", "showrunner.cli", "render", "shown", "--dry-run"],
+                   check=True)
+    page.add_style_tag(content="""
+        .viewer > div { position: fixed; z-index: 9; inset: 0 auto auto 0; width: 1920px !important;
+                        height: 1080px !important; }
+        .viewer > div > div { transform: none !important; }""")
+    moments = [0.6, 2.1, 5.8, 7.5, 12.5]
+    numbers = [round(at * FPS) for at in moments]
+    other = context.new_page()
+    other.set_viewport_size({"width": 1920, "height": 1080})
+    made = frames(other, url + "video/shown/dry", numbers)
+    shown = {}
+    for at, n in zip(moments, numbers):
+        go(page, at + 0.5 / FPS)
+        page.wait_for_timeout(200)
+        ready(page)
+        shown[n] = picture(page)
+    far = {at: difference(shown[n], made[n]) for at, n in zip(moments, numbers)}
+    wrong = {(a, b): difference(shown[a], made[b]) for a in numbers for b in numbers if a != b}
+    assert max(far.values()) < 30, far
+    assert min(wrong.values()) > 30, wrong
+
+
 # ---- Keyboard, colours and sizes
 
 def test_with_the_keyboard_alone(page, file):

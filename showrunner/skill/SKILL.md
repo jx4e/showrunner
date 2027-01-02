@@ -107,6 +107,20 @@ Visual helpers:
     every value: not `"$1.2M"` beside `"$900K"`. Put a unit that is a word in the heading and give only the numbers:
     `heading="Hours per export"` with `"3"` and `"1"`, not `"3 hours"` and `"1 hour"`. Keep values short: round a
     computed one and write it as text, such as `"33.3"`. One series only. Each bar or point is a step. `heading` is optional.
+  - `slide("diagram", key="flow", heading="Where a client goes", flow=["Browser -> API -> Queue -> Worker", "API -> Database"])`:
+    a box per name and an arrow per `->`, left to right. Repeat a name, spelled the same, to branch or join. Each box is a
+    step, in the order first named, so name them in the order the line does. At most 5 boxes in a row and 4 above each
+    other; no circles, and no words on arrows.
+  - `slide("compare", key="result", values=["12 min", "40 s"], labels=["Before", "After"], heading="Exporting 50 clients")`,
+    or `images=["old.png", "new.png"]` instead of `values`, never one of each. The second side is a step. `labels` are
+    those unless set, and `heading` is optional.
+  - `slide("image", key="logo", file="logo.svg", caption="Acme")`: one picture, whole. `caption` is optional. A png, jpg or webp
+    isn't enlarged, so use one about 1600 pixels wide. `panel=True` puts it on a contrasting panel: for a
+    transparent logo that can't be seen on the theme's background.
+
+  Image files (png, jpg, webp or svg) go beside the demo script and are named relative to it, such as
+  `"images/old.png"`. They must exist before `record`, so don't make them in `setup`. An svg needs a
+  `viewBox`, and any images in it embedded, not linked. `record` copies them: to change one, record again.
 
   A slide that builds up in steps spreads them over its line by itself. Set times only when one has to match a
   word: `steps=[None, None, 4]` puts the third 4 s after the slide starts and spreads the rest, and
@@ -136,6 +150,10 @@ bullet saying that it works. Use a slide only for what the app can't show:
   than about six points names only some of them: its highest and lowest, then its last and first where
   there is room. Keep its names short, such as `Sep`: long words leave room for fewer. Both always
   include zero, so a small change looks small; don't try to make it look larger;
+- what happens behind the page, when the change is there: `diagram`. Three to six boxes of one to three words;
+- what changed, when the old version can't be shown in the app any more: `compare`, with two screenshots of the same
+  part at the same size, cropped to what changed, or two values. Use a `chart` when the size of the difference is the point;
+- a logo, or a picture from outside the app: `image`. Never a screenshot of something the demo can show live;
 - a recap of a demo with several parts: `bullets`.
 
 Besides the opening and closing cards, one or two slides are enough, and a short demo needs none.
@@ -145,6 +163,10 @@ key words, not the narration again. Speak a line over each slide (`key=`) so it 
 **Never invent or estimate a number.** Use only one that the user gave you or that the app shows, written the
 same way. That goes for every value in a chart: no example data, and no points filled in between the
 ones you have. If you don't have them, leave the slide out, or ask.
+
+**A diagram says that the software works like that.** Draw only boxes and arrows that the user told you about or that
+you found in the code, and check each arrow's direction there. The same goes for a "before": its value or screenshot has to
+be real, from the user or from running the old version, never a mock-up. If you aren't sure, ask.
 
 ## Themes
 
@@ -175,7 +197,7 @@ and edit themes themselves, in `showrunner app` under Themes. To make one:
 
 The user can make most of these changes themselves, with a live preview: `showrunner app`, then the video, then
 **Edit**. Offer that when they want to try things out. It runs until stopped, so leave starting it to them. It writes the
-same edits file as below (but not new narration, callouts, a slide's step times or a chart's values, which only go in the file), so read the file again before you change it. It only edits demos in `~/.showrunner/demos/`: one
+same edits file as below (but not new narration, callouts, a slide's step times or a chart's values, which only go in the file, and never images), so read the file again before you change it. It only edits demos in `~/.showrunner/demos/`: one
 recorded by path has its edits beside its script, for `showrunner render <path>`.
 
 To change what a line says, to reword a caption, a callout or a slide, to remove a callout, to change the theme, to retime a slide's steps, to change, add or remove a zoom, or to cut out a wait, don't record again. Put the change in
@@ -354,6 +376,8 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | `slide N of the video (...): its text doesn't fit on the slide` | Too many or too long bullets, or a long label, for this theme. Cut words first, or split the slide in two. The recording was kept: shorten the text in `<name>.edits.json` and run `showrunner render <name>` (add `--dry-run` for a dry run), and change the demo script to match. Splitting a slide needs a new `record` |
 | `... slide: step N is set to ...` / `steps is a list of N ...` / `steps: number N ...` | The `steps` of that `demo.slide` are past its end, more than it has, or out of order. Fix or leave out the time; the rest are spread |
 | `'chart' slide: ...` | The values can't be drawn honestly or readably: the message says which one and why. The recording was kept: correct `values` in `<name>.edits.json` (give all of them, as they replace the old ones), run `showrunner render <name>`, and change the demo script to match |
+| `there is no image file ...` / `isn't an image showrunner can use` / `can't be shown` / `is animated` | The file named in a `demo.slide` call, relative to the demo script. Fix the name or save the image again, then `record` |
+| `'diagram' slide: ...` / `'compare' slide: ...` | The message says what can't be drawn. For text, correct `flow`, `values` or `labels` in `<name>.edits.json` (give the whole list), `render`, and change the script to match. For images, fix the script and `record` |
 | `callout ...: there is no room for it` | Its element nearly fills the view, or other callouts are in the way. The recording was kept: shorten the text, remove it or lower the zoom's `scale` in `<name>.edits.json` and run `showrunner render <name>`, and change the demo script to match. To point at something smaller, `record` again |
 | `callout ... is outside a voiceover block` / `has ... characters` / `isn't visible` / `seconds must be more than 0` | That `demo.callout` call is wrong: the message says what to change |
 | `callout ... isn't in the video` | The camera was zoomed in elsewhere all the time it showed. Move the callout or the zoom |

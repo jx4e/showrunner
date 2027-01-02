@@ -14,6 +14,7 @@ from pathlib import Path
 
 from playwright.sync_api import Browser, Page
 
+from ..components import images
 from ..components.component import Component, ComponentError, find_component
 from ..components.steps import fit, speech_over, step_times
 from ..themes.theme import Theme, check_loads, show
@@ -26,13 +27,17 @@ CAPTION_CHARS = 84  # per caption: about two lines on screen
 CAPTION_BOTTOM = 56
 CAPTION_MARGIN = 40  # transparent space kept around a caption so a theme's shadow isn't cut off
 
-# Whether the contents of every data-fits element are inside the padding of #o.
+# Whether the contents of every data-fits element are inside the padding of #o, or if it is
+# data-fits="self" inside its own. There it may go over the padding at the top and bottom, as
+# letters can be taller than their line.
 FITS = """() => {
   const slide = document.querySelector('#o');
   if (!slide) return true;
-  const box = slide.getBoundingClientRect(), style = getComputedStyle(slide);
-  const space = (side) => parseFloat(style[`padding-${side}`]) - 1;  // 1px for rounding
   return [...document.querySelectorAll('[data-fits]')].every((part) => {
+    const own = part.dataset.fits === 'self', around = own ? part : slide;
+    const box = around.getBoundingClientRect(), style = getComputedStyle(around);
+    const space = (side) => (own && /top|bottom/.test(side) ? 0
+      : parseFloat(style[`padding-${side}`])) - 1;  // 1px for rounding
     const range = document.createRange();
     range.selectNodeContents(part);
     return [...range.getClientRects()].every((r) =>
@@ -59,6 +64,7 @@ class Slide:
     start: float  # seconds on the capture clock
     end: float
     steps: list[float | None] = field(default_factory=list)  # set times: see components/steps.py
+    images: list[Path] = field(default_factory=list)  # the files that its settings name
 
 
 @dataclass(frozen=True)
@@ -154,7 +160,8 @@ def _slide_html(page: Page, component: Component, slide: Slide, number: int,
         print(f"showrunner: warning: slide {number} of the video ({slide.component!r}): {what}; "
               "ignored that", file=sys.stderr)
     return component.fill(page, slide.settings, step_times(
-        count, set_times, length, speech_over(slide.start, slide.end, spoken)), length)
+        count, set_times, length, speech_over(slide.start, slide.end, spoken)), length,
+        {x.name: images.address(x) for x in slide.images})
 
 
 def _check_fits(page: Page, work: Path, theme: Theme, body: str, slide: Slide, number: int,

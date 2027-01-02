@@ -228,10 +228,15 @@ def _check_slide(where: str, edit: object) -> None:
     if not settings and "steps" not in edit:
         raise EditsError(f"{where} needs 'settings' or 'steps' that say what to change")
     try:
-        find_component(edit["component"]).check_some(settings)
+        component = find_component(edit["component"])
+        component.check_some(settings)
         check_set_times(edit.get("steps", []))
     except ComponentError as e:
         raise EditsError(f"{where}: {e}") from None
+    for name in settings:
+        if component.is_image(name):  # a render may only use what is in the recording
+            raise EditsError(f"{where}: {name} can't be changed here, as images are copied into "
+                             "the recording; change it in the demo script and record again")
 
 
 def _check_number(where: str, name: str, value: object, low: float, high: float) -> None:

@@ -33,7 +33,8 @@ STARTER = """\
 
 /* To set one component apart, add any of these to the block above:
      --card-align (left, center, right)   --caption-radius   --ring-color   --click-color
-     --chart-color (the bars or line of a chart)
+     --chart-color (the bars or line of a chart)   --diagram-color (arrows and edges of boxes)
+     --image-panel (behind an image shown on a panel)
      --callout-background   --callout-radius   --callout-arrow (and its border's color)
      --heading-, --subtitle-, --caption- or --callout- followed by font, size, weight or color
 
