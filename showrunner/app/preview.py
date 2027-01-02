@@ -25,8 +25,9 @@ from ..video.overlays import (CAPTION_BOTTOM, CAPTION_MARGIN, FITS, PLACE, SHIFT
 from ..video.render import View, Zoom, between, fades_in
 
 
-def plan(result: Edited, refs: list[str], theme: Theme) -> dict:
-    """`refs`: what the edits file calls each slide, in order."""
+def plan(result: Edited, refs: list[str], theme: Theme, images: str) -> dict:
+    """`refs`: what the edits file calls each slide, in order. `images`: the address of the
+    recording's image files."""
     recording, clock = result.recording, result.clock
     zero, end = recording.trim_start, recording.end
     spoken = place_speech(recording, clock)
@@ -42,7 +43,8 @@ def plan(result: Edited, refs: list[str], theme: Theme) -> dict:
     shown = [ref for ref, x in zip(refs, recording.slides) if clock.span(x.start, x.end)]
     for ref, x in zip(shown, place_slides(recording.slides, end, clock)):
         slide, component = x.slide, find_component(x.slide.component)
-        source, settings = component.markup(slide.settings)
+        source, settings = component.markup(
+            slide.settings, {x.name: f"{images}/{quote(x.name)}" for x in slide.images})
         overlays.append({
             "id": ref, "frame": frame(component.name), "onPage": False,
             "start": slide.start - zero, "end": x.end - zero,
@@ -136,11 +138,15 @@ async function draw(given) {{
   settle('*');
   document.body.offsetWidth;  // asks for the fonts
   await document.fonts.ready;
+  const loaded = () => Promise.all([...document.images].map((x) => x.decode()));
+  await loaded();
   if (mine !== turn) return '';
   const wrong = given.tooLong && body.includes('data-fits') && !fits() ? given.tooLong : '';
   const move = document.querySelector('#o') && place([{WIDTH}, {HEIGHT} - (given.bottom ?? 0)]);
   put();
   if (move) shift(move);
+  await loaded();
+  if (mine !== turn) return '';
   seek(0);
   return wrong;
 }}

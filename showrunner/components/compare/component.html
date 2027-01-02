@@ -1,0 +1,16 @@
+<div id="o" class="card compare">${heading && html`<h1 data-fits>${heading}</h1>`}${(() => {
+  // One of each is refused on purpose: a picture beside a number doesn't compare like with like.
+  if (values.length && images.length) refuse('give it two values or two images, not both; '
+    + 'one of each can\'t be compared, so show them on slides of their own');
+  const given = values.length ? values : images;
+  if (given.length !== 2) refuse('it needs two values or two images, the one before and then '
+    + `the one after, got ${given.length}`);
+  if (labels.length !== 2) refuse(`labels needs two, one for each side, got ${labels.length}`);
+  return html`<div class="sides" style="--ems: ${Math.max(...values.map(ems), 1).toFixed(2)}">
+    ${given.map((x, i) => html`<div class="side" data-fits style="animation-delay: ${step(i)}s">
+      <p class="name" data-fits="self">${labels[i]}</p>${values.length
+        ? html`<p class="value" data-fits="self">${x}</p>` : html`<img src="${x}" alt="">`}
+    </div>`)}
+    <i style="animation-delay: ${step(1)}s"></i>
+  </div>`;
+})()}</div>

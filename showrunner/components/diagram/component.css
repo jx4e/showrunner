@@ -1,0 +1,43 @@
+/* Kept clear of two lines of caption along the bottom. */
+.card.diagram { padding: 90px 140px calc(100px + 2.7 * var(--caption-size)); }
+.diagram h1 {
+  font-family: var(--heading-font); font-size: calc(.75 * var(--heading-size));
+  font-weight: var(--heading-weight); color: var(--heading-color);
+  line-height: 1.1; letter-spacing: -.02em; margin: 0 0 56px; overflow-wrap: break-word;
+  padding-top: .2em;  /* letters can be taller than the line, and this can start at the top */
+}
+
+/* A few boxes don't fill the slide, and are placed by --card-align. */
+.map {
+  flex: 1 0 calc(110px * var(--rows)); max-height: calc(220px * var(--rows));
+  width: 100%; max-width: calc(480px * var(--columns) - 120px); margin-inline: auto;
+  position: relative; container-type: size;
+}
+@container style(--card-align: left) { .map { margin-left: 0; } }
+@container style(--card-align: right) { .map { margin-right: 0; } }
+
+/* All names have one size, at which the longest word fits in a box in most fonts. Text that still
+   doesn't fit in its box stops the video. */
+.map .box {
+  position: absolute; translate: 0 -50%; box-sizing: border-box;
+  width: calc(1% * var(--width)); max-height: calc(100cqh / var(--rows) - 24px);
+  padding: 18px 20px; display: grid; place-content: center; text-align: center;
+  border: 3px solid var(--diagram-color); border-radius: 14px;
+  background: color-mix(in srgb, var(--heading-color) 6%, transparent);
+  font-family: var(--subtitle-font); font-weight: var(--subtitle-weight);
+  color: var(--heading-color);
+  font-size: clamp(24px, (1cqi * var(--width) - 48px) / (.8 * var(--word)),
+                   min(var(--subtitle-size), 44px));
+  line-height: 1.25; animation: diagram .4s ease-out both;
+}
+.map svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.map path {
+  fill: none; stroke: var(--diagram-color); stroke-width: 5px; vector-effect: non-scaling-stroke;
+  animation: diagram .4s ease-out both;
+}
+.map i {
+  position: absolute; width: 24px; height: 28px; translate: -100% -50%;
+  background: var(--diagram-color); clip-path: polygon(0 0, 100% 50%, 0 100%);
+  animation: diagram .4s ease-out both;
+}
+@keyframes diagram { from { opacity: 0; } }

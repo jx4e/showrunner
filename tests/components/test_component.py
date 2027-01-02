@@ -125,7 +125,8 @@ def test_mistake_in_the_html_names_the_file(steps, browser):
 
 def test_unknown_component_lists_the_choices():
     for name in ("titel", "../title", "__pycache__"):
-        with pytest.raises(ComponentError, match="choose from: bullets, chart, number, title"):
+        with pytest.raises(ComponentError, match="choose from: bullets, chart, compare, "
+                                                 "diagram, image, number, title"):
             find_component(name)
 
 

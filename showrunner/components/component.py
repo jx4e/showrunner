@@ -2,7 +2,7 @@
 import json
 import math
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,7 +12,8 @@ COMPONENTS_DIR = Path(__file__).parent
 FILL_JS = Path(__file__).with_name("fill.js")
 TYPES: dict[str, tuple[type, ...]] = {
     "text": (str,), "number": (int, float), "true or false": (bool,), "a list": (list,),
-    "a list of texts": (list,), "a dict": (dict,)}
+    "a list of texts": (list,), "a dict": (dict,), "an image file": (str,),
+    "a list of image files": (list,)}
 
 
 class ComponentError(Exception):
@@ -57,7 +58,8 @@ class Component:
                 plain = None
             if (not isinstance(plain, TYPES[kind])
                     or (kind == "number" and isinstance(plain, bool))
-                    or (kind == "a list of texts" and not all(isinstance(x, str) for x in plain))):
+                    or (kind in ("a list of texts", "a list of image files")
+                        and not all(isinstance(x, str) for x in plain))):
                 inside = (" made only of plain text, numbers, lists and dicts"
                           if kind in ("a list", "a dict") else "")
                 raise ComponentError(f"{self.name!r} slide: {name} must be {kind}{inside}, "
@@ -65,25 +67,38 @@ class Component:
             checked[name] = plain
         return checked
 
+    def is_image(self, name: str) -> bool:
+        return "image file" in self.settings[name]["type"]
+
+    def with_images(self, settings: dict, change: Callable[[str], str]) -> dict:
+        """`settings` with `change` made to the name of each image file."""
+        return {name: value if not self.is_image(name) else
+                [change(x) for x in value] if isinstance(value, list) else change(value)
+                for name, value in settings.items()}
+
     def fill(self, page: Page, given: dict, times: Sequence[float] = (),
-             end: float = math.inf) -> str:
+             end: float = math.inf, images: Mapping[str, str] = {}) -> str:
         """The slide's HTML, with its steps at `times` and its last frame at `end`. Any `page` will
-        do that allows eval: it only lends its JavaScript."""
-        return self._fill(page, given, times, end)[0]
+        do that allows eval: it only lends its JavaScript. `images`: see `markup`."""
+        return self._fill(page, given, times, end, images)[0]
 
     def count_steps(self, page: Page, given: dict) -> int:
         """How many steps the slide has, which only filling in its HTML can tell."""
-        return self._fill(page, given, (), math.inf)[1]
+        return self._fill(page, given, (), math.inf, {})[1]
 
-    def markup(self, given: dict) -> tuple[str, dict]:
-        """What fill.js needs of the component and its settings."""
+    def markup(self, given: dict, images: Mapping[str, str] = {}) -> tuple[str, dict]:
+        """What fill.js needs of the component and its settings.
+
+        `images` has the address to load each image file from. One that isn't there gets none, so
+        that a name can never be used as the address of some other file."""
         defaults = {name: x["default"] for name, x in self.settings.items() if "default" in x}
+        settings = self.with_images(defaults | self.check(given), lambda x: images.get(x, ""))
         return (self.html.read_text(encoding="utf-8"),
-                {name: _in_pairs(x) for name, x in (defaults | self.check(given)).items()})
+                {name: _in_pairs(x) for name, x in settings.items()})
 
-    def _fill(self, page: Page, given: dict, times: Sequence[float],
-              end: float) -> tuple[str, int]:
-        source, settings = self.markup(given)
+    def _fill(self, page: Page, given: dict, times: Sequence[float], end: float,
+              images: Mapping[str, str]) -> tuple[str, int]:
+        source, settings = self.markup(given, images)
         try:
             text, count = page.evaluate(FILL_JS.read_text(), [source, settings, list(times), end])
         except Error as e:

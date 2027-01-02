@@ -1,0 +1,15 @@
+[heading]
+type = "text"
+default = ""
+
+[labels]
+type = "a list of texts"
+default = ["Before", "After"]
+
+[values]
+type = "a list of texts"
+default = []
+
+[images]
+type = "a list of image files"
+default = []

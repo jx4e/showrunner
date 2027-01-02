@@ -1,0 +1,29 @@
+/* Kept clear of two lines of caption along the bottom. */
+.card.image {
+  padding: 90px 140px calc(100px + 2.7 * var(--caption-size)); overflow-wrap: break-word;
+}
+/* The image gets what its caption leaves, which has room for two lines. If that is too little the
+   caption is pushed off the slide, which stops the video. */
+.image .whole {
+  --under: 0px;
+  flex: 1 0 320px; container-type: size; display: flex; flex-direction: column;
+  justify-content: center;
+}
+.image .whole:has(p) { --under: calc(2.6 * var(--subtitle-size) + 32px); }
+.image img {
+  box-sizing: border-box; vertical-align: top;
+  max-width: 100%; max-height: calc(100cqh - var(--under) - 2 * var(--edge, 0px));
+}
+/* Only a drawing stays sharp when it is enlarged, so a smaller bitmap keeps its own size. */
+.image img:is([src^="data:image/svg"], [src$=".svg"]) {
+  width: 1200px; object-fit: contain; object-position: var(--card-align);
+}
+/* For an image that can't be seen on the theme's background: the color that text has there can. */
+.image .panel {
+  --edge: 48px; padding: var(--edge); border-radius: 16px; background: var(--image-panel);
+}
+.image p {
+  font-family: var(--subtitle-font); font-size: var(--subtitle-size);
+  font-weight: var(--subtitle-weight);
+  color: var(--subtitle-color); line-height: 1.3; margin: 32px 0 0;
+}

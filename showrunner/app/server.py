@@ -42,6 +42,10 @@ class _Handler(Handler):
                 self._recorded(name, kind, lambda x: x.raw)
             case ["edit", name, kind, "sound", line]:
                 self._recorded(name, kind, lambda x: x.lines[int(line)].audio)
+            case ["edit", name, kind, "image", _, file]:
+                self._recorded(name, kind, lambda x: next(
+                    (image for slide in x.slides for image in slide.images if image.name == file),
+                    None), sandbox=True)
             case ["overlay", theme, version, component]:
                 self._page(lambda: overlay_page(theme, version, component))
             case ["component", name]:
@@ -100,9 +104,9 @@ class _Handler(Handler):
 
         self.json(answer)
 
-    def _send(self, folder, path) -> None:
+    def _send(self, folder, path, sandbox: bool = False) -> None:
         if path:
-            self.file(folder, path)
+            self.file(folder, path, sandbox)
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
 
@@ -134,12 +138,13 @@ class _Handler(Handler):
         except ERRORS as e:
             raise ValueError(str(e)) from e
 
-    def _recorded(self, name: str, kind: str, pick: Callable[[Recording], Path | None]) -> None:
+    def _recorded(self, name: str, kind: str, pick: Callable[[Recording], Path | None],
+                  sandbox: bool = False) -> None:
         try:
             path = pick(self.editors.editor(name, kind).recording(kind))
         except (ValueError, IndexError, *ERRORS):
             path = None
-        self._send(self.library.folder, path)
+        self._send(self.library.folder, path, sandbox)
 
     def _theme_file(self, name: str, file: str) -> None:
         try:

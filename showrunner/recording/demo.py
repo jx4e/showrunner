@@ -14,6 +14,7 @@ from pathlib import Path
 from playwright.sync_api import Locator, Page
 
 from .capture import Capture
+from ..components import images
 from ..components.component import Component, ComponentError, find_component
 from ..components.steps import check_set_times, fit
 from ..video.callouts import Callout, CalloutError, check_text
@@ -45,10 +46,12 @@ class DevServerDown(Exception):
 
 class Demo:
     def __init__(self, page: Page, capture: Capture,
-                 lines: dict[str, tuple[Path | None, float]], base_url: str):
+                 lines: dict[str, tuple[Path | None, float]], base_url: str,
+                 folder: Path = Path(), work: Path = Path()):
         """`lines` maps each narration key to its pre-resolved (audio path, duration).
 
         A path of None means dry run: the block is timed but the video is silent.
+        Image files are named relative to `folder`, and copied into `work`.
         """
         self.page = page
         self.base_url = base_url
@@ -62,6 +65,8 @@ class Demo:
         self.first_cue_at: float | None = None
         self._capture = capture
         self._lines = dict(lines)
+        self._folder = folder
+        self._images = work / "images"
 
     @contextmanager
     def voiceover(self, key: str, pad: float = DEFAULT_PAD) -> Iterator[float]:
@@ -105,12 +110,21 @@ class Demo:
         A slide that builds up in steps, such as one bullet at a time, spreads them over the line.
         To time some yourself, give `steps` in seconds from the slide's start: [None, None, 4]
         sets the third. None, or leaving out the last ones, still spreads those.
+
+        Images are files, named relative to the demo script.
         """
         found = find_component(component)
         settings, steps = found.check(settings), check_set_times(steps)
-        if steps:
-            self._check_steps(found, settings, steps,
-                              seconds if key is None else self._duration(key) + DEFAULT_PAD)
+        files: list[Path] = []
+
+        def copy(name: str) -> str:  # now, as the demo may change or delete it later
+            files.append(images.copy(self._folder / name, self._images))
+            return files[-1].name
+
+        settings = found.with_images(settings, copy)
+        if steps or files:
+            self._check_drawing(found, settings, steps, files,
+                                seconds if key is None else self._duration(key) + DEFAULT_PAD)
         start = self._capture.elapsed()
         if self.first_cue_at is None:
             self.first_cue_at = start
@@ -121,18 +135,22 @@ class Demo:
                 pass
         else:
             self.pause(seconds)
-        self.slides.append(Slide(component, settings, start, self._capture.elapsed(), steps))
+        self.slides.append(Slide(component, settings, start, self._capture.elapsed(), steps,
+                                 files))
 
-    def _check_steps(self, component: Component, settings: dict, steps: list[float | None],
-                     length: float) -> None:
-        """Stop before the slide if `steps` can't be right, not when the video is built.
+    def _check_drawing(self, component: Component, settings: dict, steps: list[float | None],
+                       files: list[Path], length: float) -> None:
+        """Stop before the slide if `steps` or an image can't be right, not when the video is
+        built: an edit can't put an image right.
 
         Counting a slide's steps needs JavaScript that an app's page may forbid, so it is done on
         a blank page that the recording doesn't see.
         """
         context = self.page.context.browser.new_context()
         try:
-            count = component.count_steps(context.new_page(), settings)
+            page = context.new_page()
+            images.check_shows(page, files)
+            count = component.count_steps(page, settings)
         finally:
             context.close()
         _, wrong = fit(steps, length, count)

@@ -91,7 +91,7 @@ def making(out_dir: Path) -> Iterator[None]:
 
 
 def save(recording: Recording, folder: Path) -> Recording:
-    """Move the raw video and copy the audio into `folder`, replacing what was there."""
+    """Move the raw video and copy the audio and images into `folder`, replacing what was there."""
     part, old = folder.with_name(folder.name + ".part"), folder.with_name(folder.name + ".old")
     for leftover in (part, old):
         shutil.rmtree(leftover, ignore_errors=True)
@@ -104,7 +104,12 @@ def save(recording: Recording, folder: Path) -> Recording:
                 audio = Path(f"line{i:02d}{line.audio.suffix}")
                 shutil.copyfile(line.audio, part / audio)
             lines.append(replace(line, audio=audio))
-        data = asdict(replace(recording, raw=Path(RAW), lines=lines))
+        slides = []
+        for slide in recording.slides:  # the demo gave each image a name of its own
+            for image in slide.images:
+                shutil.copyfile(image, part / image.name)
+            slides.append(replace(slide, images=[Path(x.name) for x in slide.images]))
+        data = asdict(replace(recording, raw=Path(RAW), lines=lines, slides=slides))
         (part / DATA).write_text(json.dumps({"format": FORMAT, **data}, indent=2, default=str),
                                  encoding="utf-8")
         shutil.move(recording.raw, part / RAW)
@@ -136,12 +141,14 @@ def load(folder: Path) -> Recording:
         raw=folder / data.pop("raw"), script=Path(script) if script else None,
         lines=[Line(**{**x, "audio": folder / x["audio"] if x["audio"] else None})
                for x in data.pop("lines")],
-        slides=[Slide(**x) for x in data.pop("slides")],
+        slides=[Slide(**{**x, "images": [folder / name for name in x.get("images", [])]})
+                for x in data.pop("slides")],
         zooms=[Zoom(**{**x, "view": View(**x["view"])}) for x in data.pop("zooms")],
         marks=[Mark(**x) for x in data.pop("marks", [])],
         callouts=[Callout(**x) for x in data.pop("callouts", [])],
         colors=tuple(data.pop("colors")), voice=tuple(data.pop("voice", ("", ""))), **data)
-    for file in (recording.raw, *(x.audio for x in recording.lines if x.audio)):
+    for file in (recording.raw, *(x.audio for x in recording.lines if x.audio),
+                 *(image for x in recording.slides for image in x.images)):
         if not file.is_file():
             raise RecordingError(f"{file} is missing; record the demo again")
     return recording

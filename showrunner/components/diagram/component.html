@@ -1,0 +1,91 @@
+<div id="o" class="card diagram">${heading && html`<h1 data-fits>${heading}</h1>`}${(() => {
+  // The boxes, in the order they are first named, which is the order they appear in.
+  const boxes = [];
+  const find = (name) => {
+    const found = boxes.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (found && found.name !== name) refuse(`"${found.name}" and "${name}" would be two boxes; `
+      + 'write the name the same way each time');
+    return found ?? boxes[boxes.push({ name, from: [], near: [] }) - 1];
+  };
+  if (!flow.length) refuse('flow needs at least one line, such as "Browser -> API"');
+  for (const line of flow) {
+    if (/<-|=>/.test(line)) refuse(`"${line}": write every arrow as ->, from left to right`);
+    const names = line.split(/-+>|→/).map((x) => x.trim().replace(/\s+/g, ' '));
+    if (names.length < 2) refuse(`"${line}" has no arrow; write what leads to what, such as `
+      + '"Browser -> API"');
+    if (names.includes('')) refuse(`"${line}" has an arrow with no name on one side`);
+    names.map(find).reduce((from, to) => {
+      if (!to.from.includes(from)) to.from.push(from);
+      return to;
+    });
+  }
+
+  // Each box goes one column after the last of those that lead to it, so every arrow goes right.
+  const place = (x, path = []) => {
+    if (path.includes(x)) refuse(`"${x.name}" leads back to itself, and a diagram can only go one `
+      + 'way; leave out the arrow that goes back');
+    return x.column ??= 1 + Math.max(-1, ...x.from.map((y) => place(y, [...path, x])));
+  };
+  const count = 1 + Math.max(...boxes.map((x) => place(x)));
+  // One that nothing leads to can wait until just before it is needed.
+  for (const x of boxes) if (!x.from.length)
+    x.column = Math.min(...boxes.filter((y) => y.from.includes(x)).map((y) => y.column)) - 1;
+  // More than 5 would be too narrow for a word at a size that can be read, and more than 4 above
+  // each other too low for two lines.
+  if (count > 5) refuse(`${count} boxes one after the other are too many to read, 5 is the most; `
+    + 'leave out the least important, or split it over two slides');
+
+  // An arrow over several columns gets a place of its own in each one between, as a box would.
+  // So arrows only ever bend between columns, and can't cross a box.
+  const columns = Array.from({ length: count }, (_, i) => boxes.filter((x) => x.column === i));
+  const arrows = boxes.flatMap((to) => to.from.map((from) => {
+    const path = [from];
+    for (let i = from.column + 1; i < to.column; i++) {
+      path.push({ column: i, near: [path.at(-1)] });
+      columns[i].push(path.at(-1));
+    }
+    to.near.push(path.at(-1));
+    return [...path, to];
+  }));
+  const rows = Math.max(...columns.map((x) => x.length));
+  if (rows > 4) refuse(`${rows} boxes, or arrows that pass them, would be above each other, and 4 `
+    + 'is the most; leave some out, or split it over two slides');
+
+  // Each is level with what leads to it, or as near as the others in its column allow.
+  const mean = (all) => all.reduce((sum, x) => sum + x, 0) / all.length;
+  for (const column of columns) {
+    for (const x of column) x.row = x.near.length ? mean(x.near.map((y) => y.row)) : (rows - 1) / 2;
+    column.sort((a, b) => a.row - b.row);
+    const wanted = column.map((x) => x.row);
+    column.forEach((x, i) => { if (i) x.row = Math.max(x.row, column[i - 1].row + 1); });
+    const over = mean(column.map((x, i) => x.row - wanted[i]));
+    column.forEach((x, i) => {
+      x.row = Math.min(Math.max(x.row - over, i), rows - column.length + i);
+    });
+  }
+
+  // Everything is a % of the whole. The space between two columns is 0.3 of a column.
+  const width = 100 / (count + 0.3 * (count - 1));
+  const left = (x) => x.column * 1.3 * width, middle = (x) => (x.row + 0.5) / rows * 100;
+  const draw = (path) => path.slice(1).reduce((line, to, i) => {
+    const x = left(path[i]) + width, bend = x + 0.12 * width, y = middle(to);
+    // straight at the end, where the arrow's head is, and hidden by its tip
+    const end = to.name ? left(to) - 0.8 : left(to) + width;
+    return `${line} C ${bend} ${middle(path[i])} ${bend} ${y} ${left(to) - 0.06 * width} ${y}`
+      + ` H ${end}`;
+  }, `M ${left(path[0]) + width} ${middle(path[0])}`);
+
+  // An arrow appears once both of its boxes have.
+  const when = (...ends) =>
+    `animation-delay: ${step(Math.max(...ends.map((x) => boxes.indexOf(x))))}s`;
+  const word = Math.max(...boxes.flatMap((x) => x.name.split(' ')).map(ems));
+  return html`<div class="map" style="--columns: ${count}; --rows: ${rows}; --width: ${width};
+                                      --word: ${word.toFixed(2)}">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none">${arrows.map((x) => html`
+      <path d="${draw(x)}" style="${when(x[0], x.at(-1))}"/>`)}</svg>
+    ${arrows.map((x) => html`<i style="left: ${left(x.at(-1))}%; top: ${middle(x.at(-1))}%;
+      ${when(x[0], x.at(-1))}"></i>`)}
+    ${boxes.map((x) => html`<div class="box" data-fits="self"
+      style="left: ${left(x)}%; top: ${middle(x)}%; ${when(x)}">${x.name}</div>`)}
+  </div>`;
+})()}</div>

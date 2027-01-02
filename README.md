@@ -59,7 +59,7 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
 | `settings.json` | the default theme, if you chose one in the app |
 | `env-checks/<repo>.md` | the skill's environment safety notes for each app |
 | `media/demos/<name>/` | videos (`<name>.mp4`, dry runs `<name>.dry.mp4`; `error.txt`/`error.png` on failure) |
-| `media/demos/<name>/recording/` | the latest raw recording and its timings (`recording.dry/` for dry runs), kept so `render` can rebuild the video without recording again. About 1 MB a minute for a simple app, 100 MB or more with constant movement. Safe to delete |
+| `media/demos/<name>/recording/` | the latest raw recording, its timings and the images on its slides (`recording.dry/` for dry runs), kept so `render` can rebuild the video without recording again. About 1 MB a minute for a simple app, 100 MB or more with constant movement. Safe to delete |
 | `media/voiceovers/` | cached audio; delete it and every line is billed again |
 | `media/thumbnails/` | pictures for `showrunner app`. Safe to delete |
 | `media/themes/` | pictures from `theme edit --png` |
@@ -124,11 +124,27 @@ demo.slide("chart", key="cost", type="bar", heading="Monthly cost",  # or type="
 
 - **`bullets`** shows the items one at a time. About six short ones fit.
 - **`number`** shows `value` exactly as you write it. `count=True` makes it count up from 0 when it is one number, with any text before and after it, such as `"-12%"` or `"50x"`. Anything else, such as `"3 in 4"`, just appears. `label` is optional.
-- **`chart`** compares 2 to 8 values as bars that grow one at a time, or draws a line through 2 to 60 of them in order. Each is shown exactly as you write it, so write them all the same way: `"$1.2M"` beside `"$900K"` is refused, as is anything else that could be drawn wrongly, and a value too long to read. Put a unit that is a word in the heading, such as "Hours per export", and give only the numbers. Zero is always on the scale, so a small change looks small. A line names all its points if they fit, usually up to six, or else its highest and lowest, and its last and first if they aren't too near those. It shows one series. Its color is the theme's `--accent`, or `--chart-color` if you set that.
+- **`chart`** compares 2 to 8 values as bars that grow one at a time, or draws a line through 2 to 60 of them in order. Each is shown exactly as you write it, so write them all the same way: `"$1.2M"` beside `"$900K"` is refused, as is anything else that could be drawn wrongly, and a value too long to read. Put a unit that is a word in the heading, such as "Hours per export", and give only the numbers. Zero is always on the scale, so a small change looks small. A line names all its points if they fit, usually up to six, or else its highest and lowest, and its last and first if they aren't too near those. It shows one series. Its color is the theme's `--accent`, or `--chart-color` if you set that, as `--diagram-color` does for a diagram.
 
-All three stay clear of the captions. If the text doesn't fit on the slide in your theme, making the video stops with an error, in a dry run too. The recording is kept, so you can shorten the text in an [edit](#edits) and run `showrunner render` instead of recording again.
+And three show how things fit together, what changed, or a picture:
 
-A slide that builds up in steps, such as one bullet at a time, spreads them evenly over the narration line, or over the slide's own length if nothing is spoken, and leaves the last a second to be read where it can. To time some of them yourself, pass `steps=`, in seconds from the slide's start: `steps=[None, None, 4]` sets the third, and the others are still spread around it. The title card has no steps. A `number` appears, and starts to count, at its first. Each bar or point of a `chart` is a step. A time that is out of order or past the slide's end, or more times than there are steps, stops the recording as that slide starts.
+```python
+demo.slide("diagram", key="flow", heading="Where a saved client goes",
+           flow=["Browser -> API -> Queue -> Worker", "API -> Database"])
+demo.slide("compare", key="result", heading="Exporting 50 clients", values=["12 min", "40 s"])
+demo.slide("compare", key="page", images=["old.png", "new.png"], labels=["Old page", "New page"])
+demo.slide("image", key="logo", file="logo.svg", caption="Acme, since 1999")
+```
+
+- **`diagram`** draws a box for each name and an arrow for each `->`, from left to right. Write the same name again to branch off it or to join it from somewhere else. The boxes appear one at a time, in the order they are first named, each with the arrows that join it to the ones already there. It has room for 5 boxes one after the other and 4 above each other, as with more the names would be too small to read. An arrow that passes a column of boxes takes a place in it, so that it never crosses one. Arrows can't go round in a circle or have words on them.
+- **`compare`** puts two `values` or two `images` side by side, and shows the second as a step of its own. `labels` are "Before" and "After" unless you set them, and `heading` is optional. A value and an image together are refused, because they can't be compared. For values that should be drawn to scale, use a `chart`.
+- **`image`** shows all of one png, jpg, webp or svg, with an optional `caption`. An svg is enlarged to fill the slide. A png, jpg or webp is never enlarged past its own size, which would blur it, so use one about 1600 pixels wide. If an image with a transparent background can't be seen on your theme's, as with a dark logo on a dark card, `panel=True` puts it on a panel in the color of the theme's headings. `--image-panel` changes that color.
+
+**Image files** are named relative to the demo script, and have to be there before recording starts: one that is missing, damaged, animated, over 15 MB or of another kind stops `record` at once. If the script works out the name as it runs, it is checked when its slide starts. The images are copied into the kept recording, so `render` still works if you move or change the originals. To use another image, change the script and record again. An svg is also refused if it links to a picture in another file, so save it with its images embedded, or if it has neither a `viewBox` nor a width and height, because part of it could be cut off. Anything else that it refers to outside itself, such as a web font, is never loaded.
+
+All of these stay clear of the captions. If the text doesn't fit on the slide in your theme, making the video stops with an error, in a dry run too. The recording is kept, so you can shorten the text in an [edit](#edits) and run `showrunner render` instead of recording again.
+
+A slide that builds up in steps, such as one bullet at a time, spreads them evenly over the narration line, or over the slide's own length if nothing is spoken, and leaves the last a second to be read where it can. To time some of them yourself, pass `steps=`, in seconds from the slide's start: `steps=[None, None, 4]` sets the third, and the others are still spread around it. The title card has no steps. A `number` appears, and starts to count, at its first. Each bar or point of a `chart` is a step, and so is each box of a `diagram` and each side of a `compare`. An `image` has none. A time that is out of order or past the slide's end, or more times than there are steps, stops the recording as that slide starts.
 
 See [`showrunner/skill/example_demo.py`](showrunner/skill/example_demo.py), and [`showrunner/skill/SKILL.md`](showrunner/skill/SKILL.md) for the full rules.
 
@@ -142,7 +158,7 @@ Open `showrunner app`, choose a video and press **Edit**. Under the video is a t
 
 The preview plays the kept recording with your changes over it, drawn and timed by the code that builds the video. It isn't the finished video: it can pause for a moment at a cut, a caption can sit a pixel or two off, and strong colors can look slightly different. **Render** builds the mp4 in the background. If you cancel it or it fails, the earlier mp4 stays. It never spends credits.
 
-A video can be edited if its recording was kept. Otherwise its page says why not; recording the demo again is the way to edit it. The app only edits demos whose script is in `~/.showrunner/demos/`. One you recorded from a path elsewhere keeps its edits beside that script, so change them [in the file](#in-the-file) and run `showrunner render <path>`. What is said, callouts, the timing of a slide's steps and a chart's values can't be changed here yet: use the file for those.
+A video can be edited if its recording was kept. Otherwise its page says why not; recording the demo again is the way to edit it. The app only edits demos whose script is in `~/.showrunner/demos/`. One you recorded from a path elsewhere keeps its edits beside that script, so change them [in the file](#in-the-file) and run `showrunner render <path>`. What is said, callouts, the timing of a slide's steps and a chart's values can't be changed here yet: use the file for those. Images can't be changed in either.
 
 The preview doesn't show callouts or [new wording](#new-wording) from the file, and says so when there are any. **Render** does include them. If new wording hasn't been generated yet, it stops and gives you the command that shows the cost.
 
@@ -183,7 +199,7 @@ An edits file can have any of these:
 
 - **References.** `count/zoom2` is the second zoom after the line `count` starts and before the next line does. `(start)` is the time before the first line. A slide with a line spoken over it belongs to that line.
 - **`captions`** changes what is shown, not what is said. `""` shows none for that line.
-- **`slides`** changes only the settings you give. `component` is the kind of slide, as `timeline` shows it. `steps` replaces the times set for the slide's [steps](#demo-files), for example `"steps": [null, null, 4]`, and `[]` clears them so that all are spread over the line. `settings` can then be left out.
+- **`slides`** changes only the settings you give. It can't change an image, as the recording has its own copy: change the demo script and record again. `component` is the kind of slide, as `timeline` shows it. `steps` replaces the times set for the slide's [steps](#demo-files), for example `"steps": [null, null, 4]`, and `[]` clears them so that all are spread over the line. `settings` can then be left out.
 - **`zooms`** takes any of these for each zoom, or only `"remove": true`:
   - `line` and `offset`: when it starts, in seconds after that line does. Without `line` it stays with its own line, and without `offset` it starts as the line does.
   - `seconds`: how long it takes to move.
@@ -291,7 +307,8 @@ To add a kind of slide, add a folder to `components/`; nothing else changes. `se
 
 ```toml
 [items]
-type = "a list"   # or "a list of texts", "text", "number", "true or false", "a dict"
+type = "a list"   # or "a list of texts", "text", "number", "true or false", "a dict",
+                  # "an image file", "a list of image files"
                   # required, as it has no default
 [heading]
 type = "text"
@@ -309,7 +326,7 @@ The app lets you change every `text` and `a list of texts` setting of a slide. G
 </div>
 ```
 
-`step(i)` is when step `i` of the slide happens, counting from 0, in seconds from its start. The times are worked out from the narration whenever the video is built, by the rules in [`components/steps.py`](showrunner/components/steps.py). Give the animation the fill mode `both`, so that each step stays hidden until its turn. `end` is when the slide ends, and `refuse("why")` stops the video for settings that can't be shown. Add the attribute `data-fits` to an element whose text may be too long, and the video stops with an error if that text goes outside the slide's padding.
+`step(i)` is when step `i` of the slide happens, counting from 0, in seconds from its start. The times are worked out from the narration whenever the video is built, by the rules in [`components/steps.py`](showrunner/components/steps.py). Give the animation the fill mode `both`, so that each step stays hidden until its turn. `end` is when the slide ends, and `refuse("why")` stops the video for settings that can't be shown. Add the attribute `data-fits` to an element whose text may be too long, and the video stops with an error if that text goes outside the slide's padding, or outside the element itself with `data-fits="self"`. An image setting is the address of a copy of the file, for the `src` of an `<img>`.
 
 `component.css` loads before the theme's CSS, so use the theme's variables and let themes override it. Movement has to be CSS animations. A kept recording stores only a slide's settings, so after changing a component, `showrunner render` is enough to see it. More in [`components/__init__.py`](showrunner/components/__init__.py).
 

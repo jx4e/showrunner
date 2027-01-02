@@ -29,7 +29,7 @@ function lanes(state: EditState): [title: string, items: Item[]][] {
   return [
     ['Narration', state.lines.map((x) => ({ ...x, lane: 'line', id: x.key, label: x.text, isGone: x.isCut, at: x.start + 0.01 }))],
     ['Slides', state.slides.map((x) => ({ ...x, lane: 'slide', id: x.ref, isGone: x.isCut, isChanged: x.change !== '',
-      label: String(x.fields.find((f) => f.name !== 'items' && f.value)?.value ?? x.component), at: Math.max(x.start, x.end - 0.4) }))],
+      label: String(x.fields.find((f) => typeof f.value === 'string' && f.value)?.value ?? x.component), at: Math.max(x.start, x.end - 0.4) }))],
     ['Captions', !state.captions ? [] : state.lines.map((x) => ({ ...x, lane: 'caption', id: x.key, label: x.caption || 'No caption', isGone: x.isCut || !x.caption,
       isChanged: x.caption !== x.text, at: x.start + 0.05 }))],
     ['Zooms', state.zooms.map((x, i) => ({ ...x, lane: 'zoom', id: zoomId(x, addedBefore(state, i)), label: x.scale > 1.001 ? scaleLabel(x.scale) : 'Out',

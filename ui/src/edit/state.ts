@@ -7,7 +7,7 @@ export interface Line extends Span { key: string; text: string; caption: string;
 
 export interface Field { name: string; value: string | string[]; recorded: string | string[] }
 
-export interface SlidePart extends Span { ref: string; line: string; change: string; isCut: boolean; component: string; fields: Field[] }
+export interface SlidePart extends Span { ref: string; line: string; change: string; isCut: boolean; component: string; fields: Field[]; hasImages: boolean }
 
 export interface ZoomPart extends Span {
   ref: string;  // '' if it was added here

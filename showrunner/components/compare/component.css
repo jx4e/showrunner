@@ -1,0 +1,48 @@
+/* Kept clear of two lines of caption along the bottom. */
+.card.compare { padding: 90px 140px calc(100px + 2.7 * var(--caption-size)); }
+.compare h1 {
+  font-family: var(--heading-font); font-size: calc(.75 * var(--heading-size));
+  font-weight: var(--heading-weight); color: var(--heading-color);
+  line-height: 1.1; letter-spacing: -.02em; margin: 0 0 56px; overflow-wrap: break-word;
+  padding-top: .2em;  /* letters can be taller than the line, and this can start at the top */
+}
+
+/* Two sides with an arrow between them. If the heading leaves them too little room, something is
+   pushed off the slide, which stops the video. */
+.sides {
+  --gap: 140px;
+  flex: 1 0 320px; container-type: size; text-align: center;
+  display: grid; grid-template: auto auto / 1fr 1fr; gap: 4px var(--gap); align-content: center;
+}
+.side {
+  grid-area: 1 / 1 / 3 / 2; min-width: 0; display: grid; grid-template: subgrid / 100%;
+  justify-items: center; animation: compare .4s ease-out both;
+}
+.side + .side { grid-column: 2; }
+.side p { margin: 0; padding: .25em 0; width: 100%; }
+.side .name {
+  align-self: end; font-family: var(--subtitle-font); font-size: var(--subtitle-size);
+  font-weight: var(--subtitle-weight); color: var(--subtitle-color); line-height: 1.3;
+}
+/* One line if it can be read like that, and otherwise as many as it needs. */
+.side .value {
+  font-family: var(--heading-font); font-weight: var(--heading-weight); color: var(--heading-color);
+  font-size: clamp(44px, (100cqi - var(--gap)) / 2 / var(--ems), 1.6 * var(--heading-size));
+  line-height: 1.2;
+}
+.side img {
+  box-sizing: border-box; max-width: 100%;
+  max-height: calc(100cqh - 3.1 * var(--subtitle-size) - 4px);
+}
+/* Only a drawing stays sharp when it is enlarged, so a smaller bitmap keeps its own size. */
+.side img:is([src^="data:image/svg"], [src$=".svg"]) {
+  width: 100%; object-fit: contain; object-position: top;
+}
+/* Values are as tall as they are, where images have to fit in what is left. */
+.sides:not(:has(img)) { flex: none; container-type: inline-size; }
+.sides i {
+  grid-area: 2 / 1 / 3 / 3; place-self: center; width: 36px; height: 56px;
+  background: var(--accent); clip-path: polygon(0 0, 100% 50%, 0 100%);
+  animation: compare .4s ease-out both;
+}
+@keyframes compare { from { opacity: 0; transform: translateY(16px); } }

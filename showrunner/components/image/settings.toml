@@ -1,0 +1,10 @@
+[file]
+type = "an image file"
+
+[caption]
+type = "text"
+default = ""
+
+[panel]
+type = "true or false"
+default = false
