@@ -46,6 +46,9 @@ class Recording:
     # An older showrunner filmed the ring and pulse with the app and kept no marks. These are
     # their colors in its footage, or "" if it has none, as in every recording made since.
     colors: tuple[str, str] = ("", "")
+    # The ElevenLabs voice and model that spoke the lines, so that new wording sounds the same.
+    # Empty in a dry run, and in what an older showrunner recorded.
+    voice: tuple[str, str] = ("", "")
 
 
 def folder_for(out_dir: Path, dry_run: bool) -> Path:
@@ -100,7 +103,7 @@ def load(folder: Path) -> Recording:
         slides=[Slide(**x) for x in data.pop("slides")],
         zooms=[Zoom(**{**x, "view": View(**x["view"])}) for x in data.pop("zooms")],
         marks=[Mark(**x) for x in data.pop("marks", [])],
-        colors=tuple(data.pop("colors")), **data)
+        colors=tuple(data.pop("colors")), voice=tuple(data.pop("voice", ("", ""))), **data)
     for file in (recording.raw, *(x.audio for x in recording.lines if x.audio)):
         if not file.is_file():
             raise RecordingError(f"{file} is missing; record the demo again")

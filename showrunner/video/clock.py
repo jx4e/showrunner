@@ -1,14 +1,13 @@
-"""Where each moment of a recording is in its video, once sections are cut out of it.
+"""Where each moment of a recording is in its video, once sections are cut out or frames held.
 
 The footage, narration, captions, slides and camera all get their place from one Clock, so a cut
-can't move one of them without the others. Everything is in seconds on the capture clock, and
-`at` gives a time on the same clock with the cut sections closed up.
+or a hold can't move one of them without the others. Everything is in seconds on the capture
+clock, and `at` gives a time on the same clock with the cut sections closed up and the holds let in.
 
-Cuts are whole frames. The footage can only lose whole frames, and if the rest lost anything
-else, every cut would put the sound a little further from the picture.
+Both are whole frames. The footage can only lose or repeat whole frames, and if the rest moved by
+anything else, every cut would put the sound a little further from the picture.
 
-`removed` is the only sum, and the rest is made from it. Something that lengthens the video, such
-as holding a frame, would be a part that removes less than nothing.
+`removed` is the only sum, and the rest is made from it. A hold removes less than nothing.
 """
 import math
 from dataclasses import dataclass
@@ -25,12 +24,18 @@ def whole_frames(seconds: float) -> float:
 
 @dataclass(frozen=True)
 class Clock:
-    """`cuts`: the (start, end) of each. They don't overlap, and are whole frames long."""
+    """`cuts`: the (start, end) of each. They don't overlap, and are whole frames long.
+
+    `holds`: the (moment, seconds) of each. The frame that ends at that moment stays for that much
+    longer, so what happens at the moment itself comes after the hold. It is never inside a cut.
+    """
     cuts: tuple[tuple[float, float], ...] = ()
+    holds: tuple[tuple[float, float], ...] = ()
 
     def removed(self, start: float, end: float) -> float:
-        """How much of the time from `start` to `end` is cut out."""
-        return sum(max(0.0, min(b, end) - max(a, start)) for a, b in self.cuts)
+        """How much shorter the time from `start` to `end` is, or less than 0 if it is longer."""
+        return (sum(max(0.0, min(b, end) - max(a, start)) for a, b in self.cuts)
+                - sum(seconds for moment, seconds in self.holds if start < moment <= end))
 
     def at(self, moment: float) -> float:
         """A moment that was cut out is where the sections on either side of it now meet."""

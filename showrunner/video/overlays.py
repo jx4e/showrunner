@@ -161,14 +161,15 @@ def _place(slide: Slide, clock: Clock) -> tuple[Slide, float, float] | None:
 
     A fade gets shorter by what is cut from it, so it still ends at the moment the camera moves
     behind the slide. If all of it is cut, the video goes straight to or from the slide.
+    Holding a frame during the slide only makes it longer: it is drawn again at its new length.
     """
     span = clock.span(slide.start, slide.end)
     if span is None:
         return None
     steps: list[float | None] = []
     for step in slide.steps:
-        if step is not None and (cut := clock.removed(slide.start, slide.start + step)):
-            step -= cut
+        if step is not None and (moved := clock.removed(slide.start, slide.start + step)):
+            step -= moved
             if step >= span[1] - span[0]:  # its moment is gone, so show it with the others
                 step = None
         steps.append(step)
@@ -185,13 +186,10 @@ def render_overlays(browser: Browser, work: Path, slides: list[Slide], captions:
     """Draw everything, slides first so captions sit on top of them.
 
     `spoken`: the (start, duration) of each narration line, which slides time their steps by.
-    All the times given are the recording's, and `clock` says where they are in the video.
+    That and the captions are timed as in the video, as a line can have a new length there. The
+    times of `slides` and `video_end` are the recording's, and `clock` says where they are now.
     """
     placed = [found for x in slides if (found := _place(x, clock))]
-    captions = [replace(x, start=span[0], end=span[1]) for x in captions
-                if (span := clock.span(x.start, x.end))]
-    spoken = [(span[0], duration) for at, duration in spoken
-              if (span := clock.span(at, at + duration))]
     video_end = clock.at(video_end)
     if not placed and not captions:
         return []

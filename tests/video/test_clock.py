@@ -35,3 +35,11 @@ def test_times_a_frame_apart_stay_a_frame_apart():
     for n in range(10):
         a = (n + 0.5) / FPS
         assert whole_frames(a + FRAME) - whole_frames(a) == pytest.approx(FRAME)
+
+
+def test_a_hold_moves_what_follows_it_and_works_with_cuts():
+    clock = Clock(((2.0, 5.0), (8.0, 9.0)), ((1.0, 2.0), (6.0, 0.5)))
+    at = {0.9: 0.9, 1.0: 3.0, 2.0: 4.0, 3.7: 4.0, 5.9: 4.9, 6.0: 5.5, 10.0: 8.5}
+    assert [clock.at(x) for x in at] == pytest.approx(list(at.values()))
+    assert clock.span(0, 1.5) == (0, 3.5)  # goes on for longer
+    assert clock.span(2, 5) is None and clock.removed(0, 10) == pytest.approx(1.5)

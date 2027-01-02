@@ -13,14 +13,17 @@ from .render import Cue, mux
 
 def compose(browser: Browser, work: Path, recording: Recording, theme: Theme, out: Path,
             clock: Clock = Clock()) -> Path:
-    """`clock` has the cuts to make. The recording's own times are as if there were none."""
-    captions = caption_cues([(x.key, x.text) for x in recording.lines],
-                            {x.key: (x.start, x.duration) for x in recording.lines}
+    """`clock` has the cuts and holds to make. The recording's own times are as if there were none,
+    apart from how long each line lasts: that is as long as its audio, which nothing cuts or holds.
+    """
+    spoken = {x.key: (clock.at(x.start), x.duration) for x in recording.lines
+              if clock.span(x.start, x.start + x.duration)}
+    captions = caption_cues([(x.key, x.text) for x in recording.lines], spoken
                             ) if recording.captions else []
     marks = render_marks(browser, work, recording.marks, recording.trim_start, recording.end, theme)
     overlays = render_overlays(browser, work, recording.slides, captions, recording.end, theme,
-                               [(x.start, x.duration) for x in recording.lines], clock)
-    cues = [Cue(x.audio, span[0]) for x in recording.lines if x.audio is not None
-            and (span := clock.span(x.start, x.start + x.duration))]
+                               list(spoken.values()), clock)
+    cues = [Cue(x.audio, spoken[x.key][0]) for x in recording.lines
+            if x.audio is not None and x.key in spoken]
     return mux(recording.raw, cues, out, trim_start=recording.trim_start,
                zooms=recording.zooms, overlays=[*marks, *overlays], clock=clock)

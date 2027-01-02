@@ -91,19 +91,27 @@ def _video_graph(zooms: Sequence[Zoom], overlays: Sequence[Overlay], first_input
                  trim_start: float, fps: int, clock: Clock) -> list[str]:
     """Filter chains from [0:v] to [vout]; overlays are inputs from `first_input` on.
 
-    Those on the page come first, in the recording's own time. Then the cuts and the zooms, so
-    that both treat the footage and them as one. The rest go on top, where `clock` put them.
+    Those on the page come first, in the recording's own time. Then the cuts, zooms and holds, so
+    that all treat the footage and them as one. The rest go on top, where `clock` put them.
 
     The frames that are left after a cut keep their time in the recording until the camera has
-    moved. So after a cut the view is what it would have been, wherever in a zoom that is.
+    moved. So after a cut the view is what it would have been, wherever in a zoom that is. A held
+    frame is repeated after that, with the view it has.
     """
-    now = "in_time" if clock.cuts else f"on/{fps}"
-    frame = _zoom_filter(zooms, trim_start, fps, now) if zooms else "scale=1920:1080"
+    changed = clock.cuts or clock.holds
+    frame = (_zoom_filter(zooms, trim_start, fps, "in_time" if changed else f"on/{fps}") if zooms
+             else "scale=1920:1080")
     opening = ""
     if clock.cuts:
         early = trim_start + 0.5 / fps  # half a frame, so that rounding can't pick the wrong one
         cut = "+".join(f"gte(t,{a - early:.4f})*lt(t,{b - early:.4f})" for a, b in clock.cuts)
-        opening, frame = ":start_time=0", f"select='not({cut})',{frame},setpts=N/({fps}*TB)"
+        frame = f"select='not({cut})',{frame}"
+    if changed:
+        kept = Clock(clock.cuts)
+        for moment, seconds in sorted(clock.holds, reverse=True):  # so none renumbers the next
+            last = round((kept.at(moment) - trim_start) * fps) - 1
+            frame += f",loop=loop={round(seconds * fps)}:size=1:start={last}"
+        opening, frame = ":start_time=0", f"{frame},setpts=N/({fps}*TB)"
     parts, shown = [f"[0:v]fps={fps}{opening}[page]"], "page"
 
     def lay(i: int, o: Overlay, place: str) -> None:
@@ -142,8 +150,8 @@ def mux(video: Path, cues: list[Cue], out: Path, trim_start: float = 0.0, fps: i
         clock: Clock = Clock()) -> Path:
     """Trim `video` to begin at `trim_start`, lay each cue at `cue.start - trim_start`.
 
-    `clock` cuts `video`, and `zooms` and the overlays on the page with it. It must already have
-    placed `cues` and the other overlays.
+    `clock` cuts and holds `video`, and `zooms` and the overlays on the page with it. It must
+    already have placed `cues` and the other overlays.
 
     Writes a part file then renames, so a failed mux leaves no mp4 behind. Each call has its own
     part file, so when two build the same mp4 at once the last to finish wins with a whole video.

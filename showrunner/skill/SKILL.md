@@ -25,8 +25,8 @@ skips the voice, but it still drives the real local app and everything it's conn
 |---|---|
 | Invoke from any repo: `showrunner <record\|render\|timeline\|app\|theme\|login\|snapshot\|check\|credits> ...` | If `showrunner` isn't found, ask the user to install it (`uv tool install` from the showrunner repo, then `showrunner setup`); never copy showrunner into the app repo |
 | Demo files: `~/.showrunner/demos/<name>.py`; `record <name>` finds them by bare name | Demo scripts never go inside the app repo |
-| Outputs: `~/.showrunner/media/demos/<name>/<name>.mp4`; dry runs `<name>.dry.mp4` | Previous outputs for that name are deleted at the start of each record |
-| On failure: **no mp4**; `error.txt` (traceback) + `error.png` (screenshot at the failure, when the browser got that far) in the output dir | Read both before changing anything |
+| Outputs: `~/.showrunner/media/demos/<name>/<name>.mp4`; dry runs `<name>.dry.mp4` | The previous output for that name is deleted when a record starts, once its audio is ready |
+| On failure: **no mp4** (an older one stays if only the audio couldn't be generated); `error.txt` (traceback) + `error.png` (screenshot at the failure, when the browser got that far) in the output dir | Read both before changing anything |
 | `base_url` must be `localhost`/`127.0.0.1` unless `DEMO["allow_remote"] = True`; it must respond before launch | Start the dev server first. Don't set `allow_remote` without the user's say-so |
 | ElevenLabs credits are limited and may be shared with the user's other projects | `"pr"` voice = `eleven_flash_v2_5` (~0.5 credit/char); `"client"` = `eleven_v4` (~1 credit/char). Check `showrunner credits` before long real runs |
 | All narration audio is synthesized **before** recording starts | A real run pauses at startup while lines generate; that's normal |
@@ -160,9 +160,9 @@ and edit themes themselves, in `showrunner app` under Themes. To make one:
 
 ## Small changes to a finished video
 
-To reword a caption or a slide, to retime a slide's steps, to change, add or remove a zoom, or to cut out a wait, don't record again. Put the change in
+To change what a line says, to reword a caption or a slide, to retime a slide's steps, to change, add or remove a zoom, or to cut out a wait, don't record again. Put the change in
 `~/.showrunner/demos/<name>.edits.json` and run `showrunner render <name>` (`--dry-run` for the dry
-run's video): free, and the app needn't be running.
+run's video): the app needn't be running, and all of it is free except new narration in a real video.
 
 1. `showrunner timeline <name>` (same `--dry-run` rule) lists the lines, slides and zooms with the references to use, and the long `quiet` waits.
 2. Write the file, with only the parts you need:
@@ -173,7 +173,8 @@ run's video): free, and the app needn't be running.
   "slides": {"(start)/slide1": {"component": "title", "settings": {"heading": "Export in bulk"}}},
   "zooms": {"select/zoom1": {"offset": 0.5, "scale": 1.5}, "export/zoom1": {"remove": true}},
   "add_zooms": [{"line": "export", "offset": 1, "scale": 2, "x": 1700, "y": 120}],
-  "cuts": [{"from": 9, "to": 14.5}]
+  "cuts": [{"from": 9, "to": 14.5}],
+  "narration": {"intro": "You can now export every client at once."}
 }
 ```
 
@@ -186,9 +187,23 @@ run's video): free, and the app needn't be running.
    one cut doesn't change the numbers for another. From 0 trims the start, and to the time of `(end)` trims the end. Leave about
    half a second of a wait on each side. A cut can remove a whole line, but one through part of a line is skipped, with a warning
    that gives times that work. Everything after a cut stays in step.
+   `narration` changes what is said, and the caption with it (don't add a `captions` entry for the same line unless
+   the two should differ). The video is fitted to the new length: a shorter line loses its pause where nothing
+   moves, and a longer one runs into the quiet after it and then holds a still frame.
 3. Render, and read any `skipped an edit` warning: that edit had nothing to act on. Then check the contact sheet.
 
-Captions only change what is shown; for different speech, edit NARRATION and record again. The file
+**New narration spends credits, and only the user can agree to that.** `render` generates nothing at first: it stops with
+exit code 2 and says how many characters it needs, including the two neighbouring lines, which are spoken again to keep the
+tone. `timeline` shows the same number, or says that the recording is too old for new wording. Tell the user the number, ask, and only after they say yes run the same command
+with `--generate N`, with N as printed. Never add `--generate` unasked, and never with a higher number. If no number is asked for, the
+audio is cached and it is free. Change all the lines you mean to before asking, as neighbours are then paid for once. For a dry run's video, nothing is
+generated and lengths are estimates.
+
+Record again instead, with the new words in NARRATION and without the edit, if `render` or `timeline` warns that
+the picture `stands still` and may look frozen and the line can't be shorter, or if the steps on screen change too.
+While you are still doing dry runs, always change NARRATION: `record` would speak both the old line and the new.
+
+Captions only change what is shown. The file
 also applies to every later `record`, so when you change the script, remove edits it makes
 unnecessary and check the rest with `timeline`. Cuts are times and don't follow their line, and a real run's times differ from
 a dry run's. So make cuts last, after the final `record`, and set them again with `timeline` after every new one.
@@ -320,6 +335,10 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | `no theme ...` / `theme ... couldn't load` | Wrong theme name, or `theme.css` points at a font or image that isn't in its folder |
 | Long silence in the final | A slow step without narration over it: cut it (`cuts` in `<name>.edits.json`), or extend the line covering it |
 | `skipped an edit ...: it would chop through the narration of ...` | The cut covers part of a line. Use the times in the message: the first keeps the line, the second removes it |
+| `the new wording ... needs N characters ...` and nothing was made | Ask the user whether to spend them, then run the same command with `--generate N` |
+| `the picture stands still for N s ... may look frozen` | The new wording is much longer than what is on screen. Shorten it, or put it in NARRATION, remove the edit and record again |
+| `didn't keep which voice it used` | The recording is from an older showrunner. Record again before changing its narration |
+| `couldn't generate the narration of ...` | ElevenLabs refused or couldn't be reached; the message says why. The old video is still there, and lines already generated aren't paid for again |
 | `the cuts in ... are times in an earlier recording` | You recorded again with cuts in the edits file. Run `showrunner timeline <name>`, set their times again and `render` |
 | Credits burned during iteration | Ran without `--dry-run` before the dry run looked right |
 | Duplicate records / different state between runs | Demo writes data without unique names or a `setup` reset |
