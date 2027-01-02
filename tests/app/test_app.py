@@ -65,7 +65,8 @@ def url(demos):
 @pytest.fixture
 def page(url):
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+        # A video with sound waits for the speakers, which can be off while a laptop is closed.
+        browser = pw.chromium.launch(args=["--disable-audio-output"])
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
