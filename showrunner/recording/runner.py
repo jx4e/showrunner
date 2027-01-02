@@ -298,6 +298,7 @@ def _record(module: ModuleType, name: str, video: Path, dry_run: bool,
                            for key, text in module.NARRATION],
                     slides=demo.slides, zooms=demo.zooms, captions=cfg.get("captions", True),
                     theme=own.name, marks=demo.marks, callouts=demo.callouts,
+                    spotlights=demo.spotlights, steps=demo.step_sets,
                     voice=("", "") if dry_run else (preset.voice_id, preset.model_id),
                     script=Path(module.__file__))
                 kept_in = saved.folder_for(out_dir, dry_run)

@@ -13,8 +13,8 @@ from showrunner.recording.capture import LAUNCH_ARGS
 from showrunner.recording.saved import Line, Recording, RecordingError
 from showrunner.themes.theme import Theme
 from showrunner.video.compose import compose
-from showrunner.video.callouts import Callout
-from showrunner.video.marks import Mark
+from showrunner.video.callouts import Callout, Element, Steps
+from showrunner.video.marks import Mark, Spotlight
 from showrunner.video.overlays import Slide
 from showrunner.video.render import View, Zoom
 
@@ -27,7 +27,10 @@ def make(tmp_path, content=b"video", **changes):
                   lines=[Line("a", "Café “one”", 1.0, 2.0, audio), Line("b", "Two", 3.0, 1.0)],
                   slides=[Slide("title", {"heading": "Hi", "subtitle": "there"}, 0.5, 1.0)], zooms=[Zoom(1.0, 0.7, View(1, 2, 960))],
                   marks=[Mark("ring", 1.5, 2, 30, 40, 1.0, 2.5)],
-                  callouts=[Callout("One “click”", 1.5, 2, 30, 40, 1.0, 2.5)], script=tmp_path / "demo.py")
+                  callouts=[Callout("One “click”", 1.5, 2, 30, 40, 1.0, 2.5)],
+                  spotlights=[Spotlight(1, 2.5, 30, 40, 1.0, 2.5)],
+                  steps=[Steps([Element(1, 2, 3, 4.5), Element(5, 6, 7, 8)], 1.0, 2.5, [None, 1])],
+                  script=tmp_path / "demo.py")
     return Recording(**{**values, **changes})
 
 
@@ -40,6 +43,7 @@ def test_round_trip_is_self_contained(tmp_path):
     assert kept.lines[0].audio.parent == folder and kept.lines[0].audio.read_bytes() == b"audio"
     assert (kept.slides, kept.zooms, kept.colors) == (recording.slides, recording.zooms, recording.colors)
     assert kept.marks == recording.marks and kept.callouts == recording.callouts
+    assert kept.spotlights == recording.spotlights and kept.steps == recording.steps
     assert kept.script == recording.script
     assert kept.lines[0].text == "Café “one”" and kept.lines[1] == recording.lines[1]
 
@@ -57,9 +61,9 @@ def test_recording_with_the_ring_in_its_footage_has_no_marks_to_draw(tmp_path):
 
 def test_recording_made_before_there_were_callouts_still_loads(tmp_path):
     folder = tmp_path / "recording"
-    kept = saved.save(make(tmp_path, callouts=[]), folder)
+    kept = saved.save(make(tmp_path, callouts=[], spotlights=[], steps=[]), folder)
     data = json.loads((folder / saved.DATA).read_text())
-    assert data.pop("callouts") == []
+    assert data.pop("callouts") == data.pop("spotlights") == data.pop("steps") == []
     (folder / saved.DATA).write_text(json.dumps(data))
     assert saved.load(folder) == kept
 

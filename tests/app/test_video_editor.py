@@ -10,7 +10,8 @@ from showrunner.app.server import serve_app
 from showrunner.app.video_editor import change
 from showrunner.recording import edits, saved
 from showrunner.themes.theme import create_theme
-from showrunner.video.callouts import Callout
+from showrunner.video.callouts import Callout, Element, Steps
+from showrunner.video.marks import Spotlight
 
 ZERO = 0.51  # as in conftest.py
 
@@ -339,17 +340,30 @@ def test_a_name_with_spaces(url, keep):
     assert code == 200 and edits.load(paths.DEMOS_DIR / "bulk & export.edits.json").captions
 
 
+def test_opens_and_counts_spotlights_and_steps(url, keep, file):
+    at, box = (ZERO + 5, ZERO + 7), (700, 400, 300, 200)
+    keep(spotlights=[Spotlight(*box, *at), Spotlight(*box, ZERO + 9.2, ZERO + 10)],
+         steps=[Steps([Element(*box), Element(0, 0, 10, 10)], *at)])
+    assert state(url)["unseen"] == {"callouts": 0, "spotlights": 2, "steps": 1, "narration": []}
+    file.write_text(json.dumps({"spotlights": {"a/spotlight1": {"remove": True}},
+                                "steps": {"a/steps1": {"remove": True}}}))
+    now = state(url)
+    assert now["unseen"] == {"callouts": 0, "spotlights": 1, "steps": 0, "narration": []}
+    assert now["skipped"] == [] and now["problem"] == ""
+
+
 def test_says_what_the_preview_leaves_out(url, keep, file):
     """New wording and callouts are in the video, but the page can't show or change them yet."""
     callouts = [Callout("One", 700, 400, 300, 200, ZERO + 5, ZERO + 7),
                 Callout("Two", 700, 400, 300, 200, ZERO + 9.2, ZERO + 10)]
     keep(callouts=callouts)
-    assert state(url)["unseen"] == {"callouts": 2, "narration": []}
+    assert state(url)["unseen"] == {"callouts": 2, "spotlights": 0, "steps": 0,
+                                    "narration": []}
     before = state(url)["plan"]
     file.write_text(json.dumps({"narration": {"a": "Other words.", "gone": "Hi."},
                                 "callouts": {"a/callout1": {"remove": True}}}))
     now = state(url)
-    assert now["unseen"] == {"callouts": 1, "narration": ["a"]}
+    assert now["unseen"] == {"callouts": 1, "spotlights": 0, "steps": 0, "narration": ["a"]}
     assert [x["what"] for x in now["skipped"]] == [
         "narration 'gone': there is no narration line 'gone'"]
     assert now["lines"][0]["text"] == now["lines"][0]["caption"] == "Other words."

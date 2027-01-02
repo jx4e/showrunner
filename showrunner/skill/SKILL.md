@@ -91,7 +91,10 @@ Visual helpers:
 - `callout(locator, "One click")`: a short label with an arrow to the element. It doesn't wait: it shows until the
   `voiceover` block ends, so call it first and zoom or click while it shows. It follows zooms and finds its own side.
   Outside a block, or to end it sooner, give `seconds`. Like a ring it doesn't follow scrolling or movement, so scroll first. Don't
-  point at something that fills the view once zoomed: there is no room for the label. At most 60 characters. See When to use a callout.
+  point at something that fills the view once zoomed: there is no room for the label. At most 60 characters. See When to use a callout, a spotlight or steps.
+- `spotlight(locator)`: dims everything but the element, for as long as a callout would show. A new one takes over from the last.
+- `steps([a, b, c], steps=())`: a numbered marker on each of 2 to 6 elements, appearing one at a time over the rest of the line, for as
+  long as a callout would show. All must fit on the screen together. For all that one locator matches, pass `locator.all()`. `steps=[0, None, 4]` times some, in seconds from the call.
 - `title(heading, subtitle="", seconds=2.5, key=None)`: full-screen card. Pass `key` to speak
   that narration line over the card. Call it in `run`, between `voiceover` blocks, never in `setup`.
 - `slide(component, seconds=2.5, key=None, steps=(), **settings)`: the general form of `title`, which is
@@ -128,7 +131,7 @@ Visual helpers:
   Real lines differ in length from a dry run's, so a time near the end can stop the real run.
 - Captions are added to every line automatically, along the bottom of the video.
 
-## When to use a callout
+## When to use a callout, a spotlight or steps
 
 `highlight` says "look here", which is enough when the narration names the thing. Use a callout when the viewer needs words on
 the thing itself: what an unlabelled icon or a number is, what is new or different about it, or which of several similar
@@ -136,6 +139,15 @@ things matters, above all for people who watch on mute. Not to repeat a button's
 
 Keep them few and short: two to five words, one at a time, and no more than two or three a minute. Two at once only to
 compare two things. Don't put a ring and a callout on the same element.
+
+Use a spotlight when a whole line is about one part of a busy page and a ring would get lost in it. Not when the viewer needs
+the rest of the page to follow, nor on something a zoom already fills the view with. One or two in a video; it loses its
+force. It already has an edge, so no ring on the same element. Put a callout with it only if it needs words as well.
+
+Use steps when the order matters, or the line lists things on one screen ("name it, pick a client, save"). Mark them in the
+order you say them, and call it as the line starts. Call it after a zoom, not before, if that leaves some off camera. If the
+list isn't said evenly, set the times from the dry run. For one thing, use a callout or a ring. A marker sits just beside its
+element and can cover what is there, so point at a whole row or field with its label rather than the bare input.
 
 ## When to use a slide
 
@@ -170,7 +182,7 @@ be real, from the user or from running the old version, never a mock-up. If you 
 
 ## Themes
 
-A theme restyles title cards, captions, callouts, and the ring and click-pulse color. Leave `theme` out
+A theme restyles title cards, captions, callouts, step markers, spotlights, and the ring and click-pulse color. Leave `theme` out
 unless the user asks for one: their default, if any, applies by itself. They can choose it, and create
 and edit themes themselves, in `showrunner app` under Themes. To make one:
 
@@ -197,14 +209,14 @@ and edit themes themselves, in `showrunner app` under Themes. To make one:
 
 The user can make most of these changes themselves, with a live preview: `showrunner app`, then the video, then
 **Edit**. Offer that when they want to try things out. It runs until stopped, so leave starting it to them. It writes the
-same edits file as below (but not new narration, callouts, a slide's step times or a chart's values, which only go in the file, and never images), so read the file again before you change it. It only edits demos in `~/.showrunner/demos/`: one
+same edits file as below (but not new narration, callouts, spotlights, steps, a slide's step times or a chart's values, which only go in the file, and never images), so read the file again before you change it. It only edits demos in `~/.showrunner/demos/`: one
 recorded by path has its edits beside its script, for `showrunner render <path>`.
 
-To change what a line says, to reword a caption, a callout or a slide, to remove a callout, to change the theme, to retime a slide's steps, to change, add or remove a zoom, or to cut out a wait, don't record again. Put the change in
+To change what a line says, to reword a caption, a callout or a slide, to remove a callout, spotlight or set of steps, to change the theme, to retime a slide's steps or a set's markers, to change, add or remove a zoom, or to cut out a wait, don't record again. Put the change in
 `~/.showrunner/demos/<name>.edits.json` and run `showrunner render <name>` (`--dry-run` for the dry
 run's video): the app needn't be running, and all of it is free except new narration in a real video.
 
-1. `showrunner timeline <name>` (same `--dry-run` rule) lists the lines, slides, zooms and callouts with the references to use, and the long `quiet` waits.
+1. `showrunner timeline <name>` (same `--dry-run` rule) lists the lines, slides, zooms, callouts, spotlights and steps with the references to use, and the long `quiet` waits.
 2. Write the file, with only the parts you need:
 
 ```json
@@ -214,6 +226,8 @@ run's video): the app needn't be running, and all of it is free except new narra
   "zooms": {"select/zoom1": {"offset": 0.5, "scale": 1.5}, "export/zoom1": {"remove": true}},
   "add_zooms": [{"line": "export", "offset": 1, "scale": 2, "x": 1700, "y": 120}],
   "callouts": {"export/callout1": {"text": "One click"}, "select/callout1": {"remove": true}},
+  "spotlights": {"select/spotlight1": {"remove": true}},
+  "steps": {"export/steps1": {"steps": [0, null, 2.5]}},
   "cuts": [{"from": 9, "to": 14.5}],
   "narration": {"intro": "You can now export every client at once."},
   "theme": "acme"
@@ -324,7 +338,7 @@ Rules the runner enforces or the video depends on:
    and **Read the contact sheet PNG** (its path is the last line `check` prints). Dry runs are silent with estimated
    timing (`audio: none` is expected). Look for: blank/loading frames, wrong page,
    cursor not where the narration says, things off-screen, zooms that crop what matters,
-   captions covering what the line is about, a callout covering something that matters.
+   captions covering what the line is about, a callout or marker covering something that matters, a marker that seems to belong to the thing next to it.
 7. **Real audio, once** (spends credits; only after the dry run looks right).
    Check budget first if the demo is long or credits may be low (below). Then
    `showrunner record <name>` - it prints the
@@ -370,7 +384,7 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | Video much longer than intended | Narration over budget (2.6 words/s) or long pauses. Cut words first |
 | `no kept recording` / `has only a dry-run recording` / `different version of showrunner` from `render` | Nothing usable to rebuild from: follow the message (add or drop `--dry-run`), or `record` again. `render` can't pick up edits to the demo script either |
 | `no slide component ...` / `slide has no setting ...` / `slide needs ...` / `... must be text` | A `demo.slide` or `demo.title` call is wrong: the message names the valid choices |
-| `skipped an edit in ...` | The narration line, slide, zoom or callout it names isn't in this recording, or the time is too late or under a slide, or a step is past its slide's end. Run `showrunner timeline <name>` and fix or remove the edit |
+| `skipped an edit in ...` | The narration line, slide, zoom, callout, spotlight or steps it names isn't in this recording, or the time is too late or under a slide, or a step is past its slide's end. Run `showrunner timeline <name>` and fix or remove the edit |
 | `... is already being recorded or rendered` | The user may be rendering it in `showrunner app`, or another run is going. Wait and try again; don't stop what you didn't start |
 | `... .edits.json: ...` and nothing was made | A mistake in the edits file: the message names the entry and what is allowed |
 | `slide N of the video (...): its text doesn't fit on the slide` | Too many or too long bullets, or a long label, for this theme. Cut words first, or split the slide in two. The recording was kept: shorten the text in `<name>.edits.json` and run `showrunner render <name>` (add `--dry-run` for a dry run), and change the demo script to match. Splitting a slide needs a new `record` |
@@ -380,6 +394,10 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | `'diagram' slide: ...` / `'compare' slide: ...` | The message says what can't be drawn. For text, correct `flow`, `values` or `labels` in `<name>.edits.json` (give the whole list), `render`, and change the script to match. For images, fix the script and `record` |
 | `callout ...: there is no room for it` | Its element nearly fills the view, or other callouts are in the way. The recording was kept: shorten the text, remove it or lower the zoom's `scale` in `<name>.edits.json` and run `showrunner render <name>`, and change the demo script to match. To point at something smaller, `record` again |
 | `callout ... is outside a voiceover block` / `has ... characters` / `isn't visible` / `seconds must be more than 0` | That `demo.callout` call is wrong: the message says what to change |
+| `steps: there is no room for marker N` | The things marked are too close together. Remove the set in `<name>.edits.json` and run `showrunner render <name>`, or mark fewer or zoom in first and `record` again |
+| `steps needs a list of elements` / `steps can mark 2 to 6 elements` / `... is off the screen once the others are on it` / `spotlight: that fills the whole page` | That `demo.steps` or `demo.spotlight` call is wrong: the message says what to change |
+| `steps on N elements: step N is set to ...` | A marker's time is past the end of its line, so it was spread with the rest. Fix it in the demo script or the edits file |
+| `steps: marker N isn't in the video` | The camera was elsewhere all the time it would show. Zoom less, or mark things that are in the view |
 | `callout ... isn't in the video` | The camera was zoomed in elsewhere all the time it showed. Move the callout or the zoom |
 | `no theme ...` / `theme ... couldn't load` | Wrong theme name, or `theme.css` points at a font or image that isn't in its folder |
 | Long silence in the final | A slow step without narration over it: cut it (`cuts` in `<name>.edits.json`), or extend the line covering it |

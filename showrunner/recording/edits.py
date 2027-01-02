@@ -8,15 +8,17 @@ They are in one optional file beside the demo's script, <name>.edits.json:
       "zooms": {"count/zoom1": {"offset": 1.5, "scale": 1.5}, "count/zoom2": {"remove": true}},
       "add_zooms": [{"line": "name", "offset": 0.5, "scale": 2, "x": 300, "y": 200}],
       "callouts": {"count/callout1": {"text": "Press it"}, "name/callout1": {"remove": true}},
+      "spotlights": {"count/spotlight1": {"remove": true}},
+      "steps": {"name/steps1": {"steps": [0, null, 4]}},
       "cuts": [{"from": 6.5, "to": 14}],
       "narration": {"name": "Type your name."},
       "theme": "acme"
     }
 
 A position is a narration line and an `offset` in seconds from its start, as the next recording's
-times will differ. A slide, zoom or callout in the recording is called after the last line to start before
-it and counted from there, so "count/zoom2" stays the same whatever is added to other lines. START
-stands for the time before the first line.
+times will differ. A slide, zoom, callout, spotlight or set of steps in the recording is called
+after the last line to start before it and counted from there, so "count/zoom2" stays the same
+whatever is added to other lines. START stands for the time before the first line.
 
 Only cuts are absolute times, as they can start and end anywhere. They are the recording's own, as
 `showrunner timeline` prints them, whatever else is cut, so no cut changes the numbers of another
@@ -38,8 +40,9 @@ from pathlib import Path
 from ..components.component import ComponentError, find_component
 from ..components.steps import check_set_times, fit
 from ..themes.theme import NAME
-from ..video.callouts import Callout, CalloutError, check_text
+from ..video.callouts import MAX_STEPS, Callout, CalloutError, Steps, check_steps, check_text
 from ..video.clock import FPS, FRAME, Clock, whole_frames
+from ..video.marks import Spotlight
 from ..video.overlays import FADE, Slide
 from ..video.render import HEIGHT, WIDTH, View, Zoom, between
 from .pacing import pace
@@ -51,6 +54,7 @@ ZOOM_SECONDS = 0.7  # as in Demo.zoom
 NUMBERS = {"offset": (0, 86400), "seconds": (0, 60), "scale": (1, 10),
            "x": (0, WIDTH), "y": (0, HEIGHT)}  # field -> lowest and highest
 ZOOM_FIELDS = ("line", *NUMBERS)
+Item = Slide | Zoom | Callout | Spotlight | Steps
 
 
 class EditsError(Exception):
@@ -70,6 +74,8 @@ class Edits:
     zooms: dict[str, dict] = field(default_factory=dict)
     add_zooms: list[dict] = field(default_factory=list)
     callouts: dict[str, dict] = field(default_factory=dict)
+    spotlights: dict[str, dict] = field(default_factory=dict)
+    steps: dict[str, dict] = field(default_factory=dict)
     cuts: list[dict] = field(default_factory=list)
     narration: dict[str, str] = field(default_factory=dict)  # by narration key
     theme: str | None = None  # instead of the one it was recorded with
@@ -77,10 +83,10 @@ class Edits:
 
 @dataclass(frozen=True)
 class Part:
-    """A slide, zoom or callout, and what the edits did to it."""
+    """A slide, zoom, callout, spotlight or set of steps, and what the edits did to it."""
     line: str  # the narration key it comes after, or START
     ref: str  # what the edits file calls it, or "" if it was added there
-    item: Slide | Zoom | Callout
+    item: Item
     change: str = ""  # or "edited", "added" or "removed"
     entry: dict | None = None  # what the file has for it, if it was added there
 
@@ -153,7 +159,7 @@ def _check_characters(data: object) -> None:
 
 def _check(path: Path, data: object) -> Edits:
     data = _object(data, "the file", ("captions", "slides", "zooms", "add_zooms", "callouts",
-                                      "cuts", "narration", "theme"))
+                                      "spotlights", "steps", "cuts", "narration", "theme"))
     captions = _object(data.get("captions", {}), "captions")
     for key, text in captions.items():
         if not isinstance(text, str):
@@ -190,6 +196,21 @@ def _check(path: Path, data: object) -> Edits:
             check_text(edit.get("text", "-"))
         except CalloutError as e:
             raise EditsError(f"{where}: {e}") from None
+    spotlights = _object(data.get("spotlights", {}), "spotlights")
+    for ref, edit in spotlights.items():
+        where = _reference(ref, "spotlight")
+        if _object(edit, where, ("remove",)).get("remove") is not True:
+            raise EditsError(f'{where}: to remove it, write {{"remove": true}}')
+    steps = _object(data.get("steps", {}), "steps")
+    for ref, edit in steps.items():
+        where = _reference(ref, "steps")
+        edit = _object(edit, where, ("steps", "remove"))
+        if len(edit) != 1 or edit.get("remove", True) is not True:
+            raise EditsError(f'{where}: write {{"steps": [0, null, 4]}} or {{"remove": true}}')
+        try:
+            check_steps(MAX_STEPS, edit.get("steps", []), math.inf)
+        except CalloutError as e:
+            raise EditsError(f"{where}: {e}") from None
     cuts = data.get("cuts", [])
     _check_cuts(cuts)
     narration = _object(data.get("narration", {}), "narration")
@@ -200,7 +221,8 @@ def _check(path: Path, data: object) -> Edits:
     theme = data.get("theme")
     if "theme" in data and not (isinstance(theme, str) and NAME.fullmatch(theme)):
         raise EditsError(f"theme must be the name of a theme, got {theme!r}")
-    return Edits(path, captions, slides, zooms, add_zooms, callouts, cuts, narration, theme)
+    return Edits(path, captions, slides, zooms, add_zooms, callouts, spotlights, steps, cuts,
+                 narration, theme)
 
 
 def _object(value: object, where: str, fields: tuple[str, ...] | None = None) -> dict:
@@ -213,10 +235,11 @@ def _object(value: object, where: str, fields: tuple[str, ...] | None = None) ->
 
 
 def _reference(ref: str, kind: str) -> str:
+    several = kind if kind == "steps" else f"{kind}s"
     if not re.fullmatch(rf".*/{kind}[1-9][0-9]*", ref, re.DOTALL):
-        raise EditsError(f"{kind}s: {ref!r} isn't a {kind}; write it like 'intro/{kind}1', "
-                         "as `showrunner timeline` prints it")
-    return f"{kind}s: {ref!r}"
+        raise EditsError(f"{several}: {ref!r} isn't {'' if kind == several else 'a '}{kind}; write "
+                         f"it like 'intro/{kind}1', as `showrunner timeline` prints it")
+    return f"{several}: {ref!r}"
 
 
 def _check_slide(where: str, edit: object) -> None:
@@ -285,7 +308,7 @@ def sections(recording: Recording) -> dict[str, tuple[float, float]]:
 
 
 def _find_parts(recording: Recording) -> dict[str, Part]:
-    """Every slide, zoom and callout by reference.
+    """Every slide, zoom, callout, spotlight and set of steps by reference.
 
     They go by the order things happened in, never by how long they took, so recording again
     gives the same references. The zoom out behind a slide isn't listed: see `_in_sequence`.
@@ -295,7 +318,7 @@ def _find_parts(recording: Recording) -> dict[str, Part]:
     found: dict[str, Part] = {}
     counts: dict[str, int] = {}
 
-    def add(kind: str, item: Slide | Zoom | Callout, before: list[str]) -> None:
+    def add(kind: str, item: Item, before: list[str]) -> None:
         line = before[-1] if before else START
         counts[f"{line}/{kind}"] = n = counts.get(f"{line}/{kind}", 0) + 1
         found[f"{line}/{kind}{n}"] = Part(line, f"{line}/{kind}{n}", item)
@@ -305,8 +328,10 @@ def _find_parts(recording: Recording) -> dict[str, Part]:
     for zoom in recording.zooms:
         if zoom not in resets:
             add("zoom", zoom, [x.key for x in lines if x.start <= zoom.start])
-    for callout in recording.callouts:
-        add("callout", callout, [x.key for x in lines if x.start <= callout.start])
+    for kind, items in (("callout", recording.callouts), ("spotlight", recording.spotlights),
+                        ("steps", recording.steps)):
+        for item in items:
+            add(kind, item, [x.key for x in lines if x.start <= item.start])
     return found
 
 
@@ -488,6 +513,24 @@ def apply(recording: Recording, edits: Edits, voices: Voices | None = None) -> E
                           replace(part, item=replace(part.item, **edit), change="edited"))
         except _Skip as e:
             skip(f"callout {ref!r}", e, "callouts", ref)
+    for ref in edits.spotlights:
+        try:
+            parts[ref] = replace(_find(parts, spans, ref), change="removed")
+        except _Skip as e:
+            skip(f"spotlight {ref!r}", e, "spotlights", ref)
+    for ref, edit in edits.steps.items():
+        try:
+            part = _find(parts, spans, ref)
+            if "remove" in edit:
+                parts[ref] = replace(part, change="removed")
+                continue
+            # a wrong number of them is reported as the video is built, as a slide's is
+            _, wrong = fit(edit["steps"], part.item.end - part.item.start)
+            if wrong:
+                raise _Skip("; ".join(wrong).replace("the slide", "the set"))
+            parts[ref] = replace(part, item=replace(part.item, **edit), change="edited")
+        except _Skip as e:
+            skip(f"steps {ref!r}", e, "steps", ref)
 
     cuts, clock = [], Clock()
     for i, cut in enumerate(edits.cuts, start=1):
@@ -503,10 +546,11 @@ def apply(recording: Recording, edits: Edits, voices: Voices | None = None) -> E
     if any(x.change for x in everything if isinstance(x.item, Zoom)):
         zooms = _in_sequence([x.item for x in everything
                               if isinstance(x.item, Zoom) and x.change != "removed"], slides)
-    callouts = [x.item for x in everything
-                if isinstance(x.item, Callout) and x.change != "removed"]
+    callouts, spotlights, steps = (
+        [x.item for x in everything if isinstance(x.item, kind) and x.change != "removed"]
+        for kind in (Callout, Spotlight, Steps))
     result = replace(recording, lines=list(lines.values()), slides=slides, zooms=zooms,
-                     callouts=callouts)
+                     callouts=callouts, spotlights=spotlights, steps=steps)
     paced = pace(result, voices or {}, clock)
     return Edited(replace(result, lines=paced.lines), everything, skipped, sorted(cuts),
                   paced.clock, narration, paced.shortened, paced.warnings, reasons)

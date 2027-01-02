@@ -13,7 +13,8 @@ from showrunner import paths
 from showrunner.app.server import serve_app
 from showrunner.recording import saved
 from showrunner.themes.theme import create_theme
-from showrunner.video.callouts import Callout
+from showrunner.video.callouts import Callout, Element, Steps
+from showrunner.video.marks import Spotlight
 
 FPS = 30
 ZERO = 0.51  # as in conftest.py
@@ -252,6 +253,15 @@ def test_says_that_new_wording_and_callouts_are_not_in_the_preview(context, url,
     assert page.get_by_text("old narration").count() == 0
     file.write_text('{"narration": {"a": "Other words."}}')
     page.get_by_text("The preview has the old narration").wait_for()
+
+
+def test_says_that_spotlights_and_steps_are_not_in_the_preview(context, url, keep):
+    at = (ZERO + 5, ZERO + 7)
+    keep(spotlights=[Spotlight(700, 400, 300, 200, *at)] * 2,
+         steps=[Steps([Element(0, 0, 10, 10)] * 2, *at)])
+    page = context.new_page()
+    open_editor(page, url)
+    page.get_by_text("2 spotlights and a set of steps aren't in the preview").wait_for()
 
 
 # ---- Undo, and a file that others change

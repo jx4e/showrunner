@@ -17,6 +17,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 from ..video.clock import FPS, FRAME, Clock
+from ..video.marks import SPOTLIGHT_FADE
 from ..video.overlays import FADE, Slide
 from ..video.stillness import find_movement
 from .reword import Voices
@@ -24,7 +25,7 @@ from .saved import Line, Recording
 
 GAP = 0.25  # seconds of quiet to leave after a longer line, as `demo.voiceover` does
 EDGE = 0.1  # seconds to stay away from a movement, which also covers times that are a frame out
-READ = 1.0  # seconds to leave a callout on screen, or a slide's step if its time was set by hand
+READ = 1.0  # seconds to leave a callout, spotlight, marker, or slide's step set by hand on screen
 # A held frame looks like a page that nobody is touching, which is normal for about one sentence.
 # After 3 s, some 8 words, with not even the cursor moving, the video seems to have stopped.
 LONG_HOLD = 3.0
@@ -63,7 +64,9 @@ def _still(recording: Recording, span: Span, movement: Sequence[Span], keep: Seq
            clock: Clock) -> list[Span]:
     """The parts of `span` where nothing that is seen moves, in order, without what is cut."""
     on_page = [*movement, *((x.start, x.end) for x in recording.marks),
-               *((x.start, x.start + x.duration) for x in recording.zooms)]
+               *((x.start, x.start + x.duration) for x in recording.zooms),
+               *(x for s in recording.spotlights for x in (
+                   (s.start, s.start + SPOTLIGHT_FADE), (s.end - SPOTLIGHT_FADE, s.end)))]
     fades = [x for s in recording.slides
              for x in ((s.start, s.start + FADE), (s.end - FADE, s.end))]
     hidden = [_under(x) for x in recording.slides if x.end - x.start > 2 * FADE]
@@ -94,7 +97,12 @@ def _shorten(recording: Recording, line: Line, seconds: float, ends: float,
     keep = [(x.start, x.end) for x in recording.slides if not _is_over(x, line)]
     keep += [(x.start + at, x.start + at + READ) for x in recording.slides if _is_over(x, line)
              for at in x.steps if at is not None]
-    keep += [(x.start, min(x.end, x.start + READ)) for x in recording.callouts]
+    keep += [(x.start, min(x.end, x.start + READ))
+             for x in (*recording.callouts, *recording.spotlights)]
+    for x in recording.steps:  # a second for each marker, and for those timed by hand their own
+        keep += [(x.start, min(x.end, x.start + READ * len(x.elements))),
+                 *((x.start + at, min(x.end, x.start + at + READ)) for at in x.steps
+                   if at is not None and x.start + at < x.end)]
     # from the line's start, as it takes a moment to tell a blinking text cursor from an action
     movement = find_movement(recording.raw, line.start, ends)
     found = [(_frames(recording, a, _up), _frames(recording, b, _down))

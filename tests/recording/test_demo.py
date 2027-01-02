@@ -218,3 +218,49 @@ def test_bad_callout_fails_at_the_call():
     with pytest.raises(CalloutError, match="isn't visible"):
         demo.callout(button, "Hidden", seconds=1)
     assert demo.callouts == []
+
+
+def test_spotlight_and_steps_last_as_a_callout_does():
+    demo, button = make_demo(), FakeLocator(900, 500, 120, 80)
+    with demo.voiceover("a", pad=0.1):
+        before = demo._capture.elapsed()
+        demo.spotlight(button)
+        demo.steps([button, FakeLocator(1, 2, 30, 40)], steps=[None, 0.5])
+        demo.steps([button, button], seconds=0.3)
+        assert demo._capture.elapsed() - before < 0.1
+    [lit], [both, brief] = demo.spotlights, demo.step_sets
+    assert lit.end == both.end == pytest.approx(demo.spoken["a"][0] + 1.1, abs=0.1)
+    assert (lit.x, lit.width) == (900, 120) and brief.end - brief.start == pytest.approx(0.3)
+    assert [x.x for x in both.elements] == [900, 1] and both.steps == [None, 0.5]
+    demo.spotlight(button, seconds=60)
+    demo.steps([button, button], seconds=60)
+    demo.pause(0.01)
+    left = demo._capture.elapsed()
+    demo._capture.new_page_times.append(left)
+    demo.pause(0.01)
+    demo.spotlight(button, seconds=60)
+    demo.steps([button, button], seconds=60)
+    demo.title("Hi", seconds=0.5)
+    covered = demo.slides[0].start + FADE
+    assert [x.end for x in demo.spotlights[1:]] == [left, covered]
+    assert [x.end for x in demo.step_sets[2:]] == [left, covered]
+
+
+def test_bad_spotlight_or_steps_fail_at_the_call():
+    demo, button = make_demo(), FakeLocator(900, 500, 120, 80)
+    for wrong, message in [
+            (lambda: demo.spotlight(button), "spotlight is outside a voiceover .* seconds="),
+            (lambda: demo.spotlight(FakeLocator(0, 0, 1920, 1080), seconds=1), "nothing to dim"),
+            (lambda: demo.steps([button] * 2), "steps is outside a voiceover"),
+            (lambda: demo.steps([button], seconds=1), "2 to 6 elements, got 1; use a callout"),
+            (lambda: demo.steps([button] * 7, seconds=1), "got 7; a viewer can't keep more"),
+            (lambda: demo.steps([button] * 2, seconds=1, steps=[0, 2]), "the set lasts 1.00 s"),
+            (lambda: demo.steps([button] * 2, seconds=1, steps=[1, 0]), "put them in order"),
+            (lambda: demo.steps([button, FakeLocator(0, 1500, 10, 10)], seconds=1),
+             "number 2 of what it points at is off the screen")]:
+        with pytest.raises(CalloutError, match=message):
+            wrong()
+    button.box = None
+    with pytest.raises(CalloutError, match="number 1 of .* isn't visible"):
+        demo.steps([button, button], seconds=1)
+    assert demo.spotlights == demo.step_sets == []

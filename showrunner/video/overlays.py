@@ -181,6 +181,19 @@ def too_long(theme: Theme) -> str:
             "two slides, or make the theme's text smaller")
 
 
+def move_steps(set_times: Sequence[float | None], start: float, length: float,
+               clock: Clock) -> list[float | None]:
+    """The set times of what starts at `start`, once `clock` has made it `length` seconds long."""
+    steps: list[float | None] = []
+    for step in set_times:
+        if step is not None and (moved := clock.removed(start, start + step)):
+            step -= moved
+            if step >= length:  # its moment is gone, so show it with the others
+                step = None
+        steps.append(step)
+    return steps
+
+
 def _place(slide: Slide, clock: Clock) -> tuple[Slide, float, float] | None:
     """The slide where `clock` puts it, and how long it fades in and out for. None if it's gone.
 
@@ -191,13 +204,7 @@ def _place(slide: Slide, clock: Clock) -> tuple[Slide, float, float] | None:
     span = clock.span(slide.start, slide.end)
     if span is None:
         return None
-    steps: list[float | None] = []
-    for step in slide.steps:
-        if step is not None and (moved := clock.removed(slide.start, slide.start + step)):
-            step -= moved
-            if step >= span[1] - span[0]:  # its moment is gone, so show it with the others
-                step = None
-        steps.append(step)
+    steps = move_steps(slide.steps, slide.start, span[1] - span[0], clock)
     fade_in = FADE - clock.removed(slide.start, slide.start + FADE)
     fade_out = FADE - clock.removed(slide.end - FADE, slide.end)
     return (replace(slide, start=span[0], end=span[1], steps=steps), round(fade_in, 3),

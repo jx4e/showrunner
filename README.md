@@ -77,9 +77,9 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
   - `--generate` is only needed for [new wording](#new-wording) in the edits file.
 - `render <name-or-path> [--dry-run] [--theme NAME] [--generate N]`: rebuilds the mp4 from the last recording, replacing it. Doesn't need your app, its dev server or the demo script. It costs no credits, except for [new wording](#new-wording): then it stops and says how many characters that needs, and `--generate N` lets it generate up to that many.
   - `--dry-run` rebuilds the dry run's video.
-  - `--theme` tries another look on the title cards, captions, callouts, highlight ring and click pulse. Without it, the theme in its [edits](#edits) is used, or else the one it was recorded with, including any changes you've made to that theme since.
+  - `--theme` tries another look on the title cards, captions, callouts, markers, spotlights, highlight ring and click pulse. Without it, the theme in its [edits](#edits) is used, or else the one it was recorded with, including any changes you've made to that theme since.
   - In a recording made by an older showrunner, the ring and pulse are part of the footage. If the theme changes their color, `render` warns you that you need to record again to see it.
-- `timeline <name-or-path> [--dry-run]`: lists the narration lines, slides, zooms and callouts in the last recording, with their times and what your edits call them, and the quiet waits you may want to cut. See [Edits](#edits).
+- `timeline <name-or-path> [--dry-run]`: lists the narration lines, slides, zooms, callouts, spotlights and steps in the last recording, with their times and what your edits call them, and the quiet waits you may want to cut. See [Edits](#edits).
 - `app [--no-open] [--port N]`: opens a page in your browser with two sections. **Videos** is for browsing, playing and [editing](#in-the-app) them, and seeing why the last run of one failed. **Themes** is for creating and editing themes, and choosing the default. New recordings and themes show up by themselves. Runs until you press Ctrl-C, and only on this machine.
 - `theme new <name>`: creates a theme for you to edit.
 - `theme edit [name] [--no-open] [--port N]`: opens the app on that theme, until you press Ctrl-C. With `--png`, saves a picture of its preview instead and exits.
@@ -109,6 +109,24 @@ with demo.voiceover("export"):
 - **Scrolling.** It points at where the element was when you called it, as a ring does. If the page scrolls or the element moves, it doesn't follow, so scroll first, and use `seconds=` to end it before the next scroll. `click`, `highlight`, `zoom` and another `callout` scroll too, if their element is off screen.
 - **Length.** At most 60 characters, which wrap to about three lines.
 - **Several at once** keep clear of each other. If there is no room for one, or its element nearly fills the view, making the video stops with an error that says which. The recording is kept, so you can reword or remove the callout, or change the zoom, in an [edit](#edits).
+
+`demo.spotlight(locator)` dims everything except an element, and `demo.steps([...])` numbers several, one at a time:
+
+```python
+with demo.voiceover("total"):
+    demo.spotlight(page.locator("#total"))
+with demo.voiceover("form"):      # "Give it a name, pick a client, and save."
+    demo.steps([page.get_by_label("Name"), page.get_by_label("Client"),
+                page.get_by_role("button", name="Save")])
+```
+
+Both last, end and ignore scrolling as a callout does, and take `seconds=` too. They work on light and dark apps.
+
+- **Which one.** A highlight ring says "look here" for a moment. A spotlight says "only this matters now", for a busy page and a whole line about one part of it. A callout adds words that aren't on the page. Steps show an order, or which things a line lists.
+- **A spotlight is part of the page**, as a ring is, so it fits its element exactly through zooms and cuts. It fades in and out. The cursor is dimmed too while it is outside the element, but captions, callouts, markers, rings and click pulses aren't. Only one shows at a time: a second takes over from the first, for good, unless you [remove it or cut it out](#edits). It can't be on something that fills the page.
+- **Markers are laid on the video**, as callouts are, so they have one size at any zoom. Each goes beside its element, all on the same side where there is room, inside the frame and clear of the captions, callouts and each other. Only if there is no room beside it does one go on a corner of its element. One is hidden while the camera doesn't show its element.
+- **When each marker appears.** They are spread over the rest of the line, as a [slide's steps](#demo-files) are. To time some yourself, pass `steps=`, in seconds from the call: `steps=[0, None, 4]`.
+- **2 to 6 markers.** More than that is hard to keep in mind, leaves too little time for each, and hides the app. All the elements have to fit on the screen together. A second set replaces the first. For everything that one locator matches, pass `locator.all()`.
 
 `demo.zoom(locator)` and `demo.zoom_out()` move the camera, and `demo.title("Heading", "Subtitle")` shows a full-screen card. The card is one kind of slide: `demo.slide("title", heading="Heading", subtitle="Subtitle")` does the same. Both take `seconds=` (2.5 unless set), or `key=` to speak a narration line over the slide.
 
@@ -158,9 +176,9 @@ Open `showrunner app`, choose a video and press **Edit**. Under the video is a t
 
 The preview plays the kept recording with your changes over it, drawn and timed by the code that builds the video. It isn't the finished video: it can pause for a moment at a cut, a caption can sit a pixel or two off, and strong colors can look slightly different. **Render** builds the mp4 in the background. If you cancel it or it fails, the earlier mp4 stays. It never spends credits.
 
-A video can be edited if its recording was kept. Otherwise its page says why not; recording the demo again is the way to edit it. The app only edits demos whose script is in `~/.showrunner/demos/`. One you recorded from a path elsewhere keeps its edits beside that script, so change them [in the file](#in-the-file) and run `showrunner render <path>`. What is said, callouts, the timing of a slide's steps and a chart's values can't be changed here yet: use the file for those. Images can't be changed in either.
+A video can be edited if its recording was kept. Otherwise its page says why not; recording the demo again is the way to edit it. The app only edits demos whose script is in `~/.showrunner/demos/`. One you recorded from a path elsewhere keeps its edits beside that script, so change them [in the file](#in-the-file) and run `showrunner render <path>`. What is said, callouts, spotlights, steps, the timing of a slide's steps and a chart's values can't be changed here yet: use the file for those. Images can't be changed in either.
 
-The preview doesn't show callouts or [new wording](#new-wording) from the file, and says so when there are any. **Render** does include them. If new wording hasn't been generated yet, it stops and gives you the command that shows the cost.
+The preview doesn't show callouts, spotlights, steps or [new wording](#new-wording) from the file, and says so when there are any. **Render** does include them. If new wording hasn't been generated yet, it stops and gives you the command that shows the cost.
 
 Dry and real runs share the edits. The page says which one you are editing, and warns you about cuts, as the two runs' times differ.
 
@@ -168,7 +186,7 @@ Dry and real runs share the edits. The page says which one you are editing, and 
 
 Write the changes in `~/.showrunner/demos/<name>.edits.json`, beside the script (for one you record by path, that is beside it wherever it is), then run `showrunner render <name>` (with `--dry-run` for the dry run's video). Both `render` and `record` apply the file, to dry and real videos alike. The kept recording isn't changed, so deleting an edit undoes it.
 
-`showrunner timeline <name>` prints what there is to edit. Lines are timed from the start of the video, and the slides, zooms and callouts under each from the start of their line:
+`showrunner timeline <name>` prints what there is to edit. Lines are timed from the start of the video, and the slides, zooms, callouts, spotlights and steps under each from the start of their line:
 
 ```
    0.00  (start)
@@ -176,7 +194,9 @@ Write the changes in `~/.showrunner/demos/<name>.edits.json`, beside the script 
    2.51  count: "Click the button to bump the counter.", 3.08 s
          +0.01  count/zoom1: scale 2, x 480, y 270, seconds 0.7
          +0.72  count/callout1: "Press it", 2.60 s
+         +0.72  count/spotlight1: x 480, y 270, 2.60 s
    5.85  name: "Then type a name into the form.", 2.69 s
+         +0.20  name/steps1: 3 markers, 2.74 s
    8.54  quiet until 15.10, 6.56 s
   15.10  done: "And it is saved.", 1.54 s
   16.89  (end)
@@ -191,6 +211,8 @@ An edits file can have any of these:
   "zooms": {"count/zoom1": {"offset": 1.5, "scale": 1.5}},
   "add_zooms": [{"line": "name", "offset": 0.5, "scale": 2, "x": 300, "y": 200}],
   "callouts": {"count/callout1": {"text": "One click"}},
+  "spotlights": {"count/spotlight1": {"remove": true}},
+  "steps": {"name/steps1": {"steps": [0, 1, 1.5]}},
   "cuts": [{"from": 9, "to": 14.5}],
   "narration": {"name": "Type your name."},
   "theme": "acme"
@@ -206,6 +228,8 @@ An edits file can have any of these:
   - `scale`, `x` and `y`: `scale` 1 is the whole page and 2 is twice as large. `x` and `y` are the middle of the view on the 1920x1080 page, and can't be given at `scale` 1. Without them, a view at an edge of the page stays against it and any other keeps its middle. A much larger `scale` can still leave out what the zoom was for, so give `x` and `y` with it.
 - **`add_zooms`** takes the same, and needs `line` and `scale`. `seconds` is 0.7 unless set. The camera stays there until the next zoom or slide, so add one with `"scale": 1` to go back out.
 - **`callouts`** takes either new `text` for a callout or `"remove": true`.
+- **`spotlights`** can only be removed, with `"remove": true`. `timeline` shows the middle of what each is on, and how long it would last if no other took over from it.
+- **`steps`** takes either new times for a set's markers, as for a slide's `steps`, or `"remove": true`.
 - **`cuts`** takes sections out of the video, each `from` one time `to` another. See [Cuts](#cuts).
 - **`narration`** changes what is said, and the caption with it unless `captions` has that line too. See [New wording](#new-wording).
 - **`theme`** is the [theme](#themes) to use instead of the demo's own.
@@ -250,7 +274,7 @@ showrunner: the new wording needs 68 characters of your ElevenLabs credits ('nam
 
 The rest of the video makes room for the new length, and stays in step:
 
-- **A shorter line** leaves a pause, which is taken out where nothing on screen moves. Clicks, typing, fades, zooms, rings and a slide's own movement all stay, so a pause with something moving in it stays too. So does the first second of a callout. A blinking text cursor doesn't count.
+- **A shorter line** leaves a pause, which is taken out where nothing on screen moves. Clicks, typing, fades, zooms, rings and a slide's own movement all stay, so a pause with something moving in it stays too. So does the first second of a callout or spotlight, and a second for each marker of a set of steps. A blinking text cursor doesn't count.
 - **A longer line** first runs on into the quiet time after it, up to a quarter of a second before the next line or slide. If that isn't enough, the picture is held still until the line is over, on the last moment before then when nothing moves. A slide that the line is spoken over simply stays for longer.
 - **If the picture is held for more than 3 seconds**, you get a warning. That is about eight words with not even the cursor moving, and looks as if the video has stopped. The limit is half a second if something was moving all along, such as a spinner. Use fewer words, or put the new ones in the demo script and record again.
 
@@ -258,12 +282,12 @@ The rest of the video makes room for the new length, and stays in step:
 
 ## Themes
 
-A theme is a CSS file that restyles title cards, captions, callouts, and the color of the highlight ring and click pulse.
+A theme is a CSS file that restyles title cards, captions, callouts, the markers of steps, spotlights, and the color of the highlight ring and click pulse.
 
 You can do all of this in `showrunner app`, under **Themes**, or from the command line:
 
 1. `showrunner theme new acme` creates `~/.showrunner/themes/acme/theme.css`, filled in with the default colors and font.
-2. `showrunner theme edit acme` opens a live preview in your browser. Click a part of it (title card, heading, subtitle, caption, callout, highlight or click) to change just that part. Changes save as you make them. **Advanced** shows the CSS itself. If the file also changed in your text editor in the meantime, you choose which version to keep. Or ask Claude to match the theme to your site.
+2. `showrunner theme edit acme` opens a live preview in your browser. Click a part of it (title card, heading, subtitle, caption, callout, step number, spotlight, highlight or click) to change just that part. Changes save as you make them. **Advanced** shows the CSS itself. If the file also changed in your text editor in the meantime, you choose which version to keep. Or ask Claude to match the theme to your site.
 
    **Add font files**, under each font, takes woff2, woff, ttf and otf files and uses them for that part; afterwards the font is in the list for the others too. Pick the regular, bold and italic files together and they work as one font. A weight you don't add is imitated. **Add a logo**, under **Title card**, takes an svg, png, jpg or webp. Files are copied into the theme's folder and stay there if you undo.
 
@@ -284,7 +308,7 @@ Each second of movement adds about 2.5 seconds to making the video, and up to ab
 
 The editor reads a font's family, weight and style from the file itself, except for woff2, where they come from its name: `Acme-BoldItalic.woff2` is the bold italic of Acme. If one is wrong, rename the file before adding it, or correct its `@font-face` rule under **Advanced**.
 
-Callouts look like captions, with an arrow and border in `--accent`, unless you set `--callout-font`, `-size`, `-weight`, `-color`, `-background`, `-radius` or `--callout-arrow`. Their text has to be readable on the background, as the app behind can be light or dark. The ring and pulse only take their colors from the theme (`--accent`, or `--ring-color` and `--click-color`). Captions are split by character count, so check the preview if you make their text larger.
+Callouts look like captions, with an arrow and border in `--accent`, unless you set `--callout-font`, `-size`, `-weight`, `-color`, `-background`, `-radius` or `--callout-arrow`. Their text has to be readable on the background, as the app behind can be light or dark. Markers look like callouts, unless you set `--marker-font`, `-size`, `-weight`, `-color`, `-background` or `-border`. A spotlight takes `--spotlight-dim`, which has to be see-through, `--spotlight-edge` (`--accent` unless set) and `--spotlight-radius`. The ring and pulse only take their colors from the theme (`--accent`, or `--ring-color` and `--click-color`). Captions are split by character count, so check the preview if you make their text larger.
 
 ## Developing
 
@@ -294,7 +318,7 @@ Callouts look like captions, with an arrow and border in `--accent`, unless you 
 | `web.py` | the local web server under the app |
 | `app/` | `showrunner app`: its addresses, the videos with their thumbnails, the list of themes, and the video editor: `video_editor.py` changes the edits file, `preview.py` tells the page what to show when, and `renders.py` builds videos in the background |
 | `recording/` | runs a demo in the browser, captures it and generates the narration; also keeps the recording and applies edits to it, with `reword.py` for what new wording costs and `pacing.py` for making room for it |
-| `video/` | builds the mp4: zooms, title cards, captions, callouts, highlight rings and click pulses, animations, audio; `clock.py` says where each moment of the recording is in the video once cuts are made and frames are held, and `stillness.py` when its picture is moving; also the `check` script |
+| `video/` | builds the mp4: zooms, title cards, captions, callouts and steps (`placement.py` finds room for them), highlight rings, click pulses and spotlights, animations, audio; `clock.py` says where each moment of the recording is in the video once cuts are made and frames are held, and `stillness.py` when its picture is moving; also the `check` script |
 | `components/` | the kinds of slide, a folder each |
 | `themes/` | theme loading, and what the theme editor does to the files |
 | `ui/` | the built page for the app; don't edit it, see below |

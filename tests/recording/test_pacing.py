@@ -6,9 +6,9 @@ import pytest
 from showrunner.recording import pacing
 from showrunner.recording.pacing import pace
 from showrunner.recording.saved import Line, Recording
-from showrunner.video.callouts import Callout
+from showrunner.video.callouts import Callout, Element, Steps
 from showrunner.video.clock import FPS, Clock
-from showrunner.video.marks import Mark
+from showrunner.video.marks import Mark, Spotlight
 from showrunner.video.overlays import Slide
 from showrunner.video.render import View, Zoom
 
@@ -55,6 +55,18 @@ def test_a_movement_in_the_pause_is_kept(paced, changes):
 def test_a_callout_in_the_pause_can_still_be_read(paced):
     callout = Callout("One click", 0, 0, 10, 10, 4.0, 6.25)
     assert paced(1.5, callouts=[callout]).shortened == spans((3.5, 3.9), (5.1, 6.0))
+
+
+def test_a_spotlight_in_the_pause_can_still_be_seen_and_fades_whole(paced):
+    lit = Spotlight(0, 0, 10, 10, 4.0, 5.6)
+    assert paced(1.5, spotlights=[lit]).shortened == spans((3.5, 3.9), (5.1, 5.2), (5.7, 6.0))
+
+
+def test_steps_in_the_pause_leave_a_second_for_each_marker(paced):
+    marked = [Element(0, 0, 10, 10)] * 2
+    assert paced(1.5, steps=[Steps(marked, 3.0, 6.25)]).shortened == spans((5.1, 6.0))
+    timed = Steps(marked, 1.5, 6.25, [None, 2.9])  # the second appears at 4.4
+    assert paced(1.5, steps=[timed]).shortened == spans((3.6, 4.3), (5.5, 6.0))
 
 
 def test_a_pause_in_which_something_always_moves_is_kept(paced):
