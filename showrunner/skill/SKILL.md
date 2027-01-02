@@ -127,11 +127,13 @@ and edit themes themselves, in `showrunner app` under Themes. To make one:
 
 1. `showrunner theme new <name>` prints the path of a starter `theme.css`. Edit the variables
    first, including the per-component ones its comments list; add `.card` / `.caption` rules only if those aren't enough. To match an app, take colors
-   and fonts from its source. Copy fonts and logos into the theme's folder and use relative URLs.
+   and fonts from its source. Copy fonts and logos into the theme's folder and use relative URLs:
+   an `@font-face` rule for each font file, and for a logo on title cards `--logo: url("logo.svg")`, with `--logo-size`
+   (its height) and `--logo-position` (`above` the heading, `top left`, `top`, `top right`) rather than a `.card::before` rule.
 2. `showrunner theme edit <name> --png` saves a picture of the theme and prints its path. **Read it** and check: text contrast on the
    card and caption, caption still two lines at most, ring visible on a light page, logo size.
    If the user wants to adjust it themselves, give them `showrunner theme edit <name>` (no `--png`) to run: it
-   opens the app, where they click a part to change it, saved to `theme.css`. It runs until stopped, so start it in the background if
+   opens the app, where they click a part to change it, or add a font file or logo, saved to `theme.css`. It runs until stopped, so start it in the background if
    you run it, and re-read `theme.css` before editing it again.
 3. Only if the user wants movement: give `.card`, `.card h1`, `.card p` or `.caption` a CSS animation with `@keyframes`.
    It plays from when the card or caption appears. Use `both` as the fill mode, finish within a second,

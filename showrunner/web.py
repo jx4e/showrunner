@@ -99,10 +99,13 @@ class Handler(SimpleHTTPRequestHandler):
         if self._allowed():
             self.post(self.path)
 
-    def body(self) -> dict:
+    def body(self, most: int = MAX_BODY) -> dict:
         size = int(self.headers.get("Content-Length", 0))
-        if size > MAX_BODY:
-            raise ValueError(f"too big to save: the most is {MAX_BODY // 1000} KB")
+        if size > most:
+            # take it in anyway: a browser cut off while sending never sees the answer
+            while size > 0 and (data := self.rfile.read(min(CHUNK, size))):
+                size -= len(data)
+            raise ValueError(f"too big to save: the most is {most // 1000} KB")
         if size <= 0:
             raise ValueError("bad request size")
         return json.loads(self.rfile.read(size))
@@ -125,8 +128,10 @@ class Handler(SimpleHTTPRequestHandler):
             body, status = {"error": f"can't use {self.subject}: {e.strerror}"}, 500
         self.send(json.dumps(body), "application/json", status)
 
-    def file(self, folder: Path, name: str | Path) -> bool:
+    def file(self, folder: Path, name: str | Path, sandbox: bool = False) -> bool:
         """Send a file from inside `folder`, or a 404 and return False.
+
+        `sandbox`: if it is opened as a page, as an SVG can be, no script in it runs.
 
         Sends only the bytes asked for, a piece at a time: browsers can't seek in a video
         otherwise, and a long one shouldn't have to fit in memory."""
@@ -154,6 +159,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", self.guess_type(str(path)))
             self.send_header("Content-Length", str(end - start))
             self.send_header("Accept-Ranges", "bytes")
+            if sandbox:
+                self.send_header("Content-Security-Policy", "sandbox")
             if part:
                 self.send_header("Content-Range", f"bytes {start}-{end - 1}/{size}")
             self.end_headers()

@@ -14,15 +14,17 @@ import type { Session } from './session';
 function Control({ session, setting }: { session: Session; setting: Setting }) {
   const { selected, preview, config } = session;
   const fixed = preview.overridden(selected, setting);
-  const Kind = CONTROLS[setting.kind];
+  const Kind = CONTROLS[setting.kind], reset = setting.kind === 'logo' ? 'Remove' : 'Reset';
+  const value = setting.kind === 'logo' || setting.kind === 'place' ? session.value(setting.name) : preview.read(selected, setting);
   return <div className="control">
     <div className="row">
       <Text weight="medium">{setting.label}</Text>
-      {!session.isDefault(setting.name) && <Button size="sm" variant="ghost" label={`Reset ${setting.label}`}
-        onClick={() => session.edit(setting.name, config.defaults[setting.name]!)}>Reset</Button>}
+      {!session.isDefault(setting.name) && <Button size="sm" variant="ghost" label={`${reset} ${setting.label}`}
+        onClick={() => session.edit(setting.name, config.defaults[setting.name]!)}>{reset}</Button>}
     </div>
-    <Kind setting={setting} value={preview.read(selected, setting)} isDisabled={fixed}
-      onChange={(value) => session.edit(setting.name, value)} hasFont={(font) => preview.hasFont(font)} />
+    <Kind setting={setting} value={value} isDisabled={fixed} onChange={(next) => session.edit(setting.name, next)}
+      fonts={session.fonts} fontProblem={session.fontProblem} uploadProblem={session.uploadProblem(setting.name)}
+      onUpload={(files) => session.upload(setting.name, files)} />
     {fixed && <Text color="secondary" size="sm">Set by a rule in Advanced, so it can't be changed here.</Text>}
   </div>;
 }
@@ -34,7 +36,7 @@ function Sample({ session, id }: { session: Session; id: SampleId }) {
 }
 
 function Simple({ session }: { session: Session }) {
-  const { selected } = session, part = PARTS[selected];
+  const { selected, preview } = session, part = PARTS[selected];
   return <>
     <nav className="parts" aria-label="Parts">
       {PART_IDS.map((id) => <Button key={id} size="sm" label={PARTS[id].label} aria-pressed={id === selected}
@@ -46,7 +48,7 @@ function Simple({ session }: { session: Session }) {
     </div>
     <div className="controls" key={selected}>
       {selected in session.samples && <Sample session={session} id={selected as SampleId} />}
-      {session.loaded && part.settings.map((s) => <Control key={s.name} session={session} setting={s} />)}
+      {session.loaded && part.settings.filter((s) => !s.name.startsWith('--logo-') || preview.hasLogo).map((s) => <Control key={s.name} session={session} setting={s} />)}
     </div>
   </>;
 }

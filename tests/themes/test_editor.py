@@ -1,3 +1,4 @@
+import base64
 import json
 import urllib.error
 import urllib.request
@@ -8,8 +9,9 @@ from playwright.sync_api import expect, sync_playwright
 from showrunner import cli, paths
 from showrunner.app.server import serve_app
 from showrunner.components.component import find_component
-from showrunner.themes.editor import DEFAULTS, SAMPLES, read_variables, set_variable
-from showrunner.themes.theme import create_theme
+from showrunner.themes.editor import (DEFAULTS, MAX_UPLOAD, SAMPLES, Editor, add_font_rule,
+                                     read_fonts, read_variables, set_variable)
+from showrunner.themes.theme import create_theme, find_theme
 
 
 @pytest.fixture
@@ -250,3 +252,222 @@ def test_preview_has_the_same_card_as_a_video(page):
     title = find_component("title")
     text = {name: SAMPLES[name] for name in title.settings}
     assert shown == title.fill(page, text).strip()
+
+
+FIGTREE = {weight: (paths.UI_DIR / "assets" / f"figtree-latin-{weight}-normal.woff2").read_bytes()
+           for weight in (400, 700)}
+LOGO = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">'
+        b'<rect width="200" height="100" fill="#00ff00"/>'
+        b'<script>document.documentElement.id = "ran"</script></svg>')
+FONT_FILES = [{"name": f"Acme-{style}.woff2", "mimeType": "font/woff2", "buffer": FIGTREE[weight]}
+              for style, weight in (("Regular", 400), ("Bold", 700))]
+
+
+def pick(page, label, files):
+    """Choose files as the picker behind a control would."""
+    page.locator(".control").filter(has=page.get_by_text(label, exact=True)).locator(
+        "input[type=file]").set_input_files(files)
+
+
+def svg(name="logo.svg", data=LOGO):
+    return {"name": name, "mimeType": "image/svg+xml", "buffer": data}
+
+
+def sent(name, data):
+    return {"name": name, "data": base64.b64encode(data).decode()}
+
+
+def test_font_rules_go_where_they_work():
+    css = '@import "x.css";\n/* :root {} */\n:root { --text: red; }\n'
+    one = add_font_rule(css, '@font-face { font-family: "A"; }')
+    assert one == css.replace(":root { -", '@font-face { font-family: "A"; }\n\n:root { -')
+    two = add_font_rule(one, "@font-face { font-family: B }")
+    assert two == one.replace('"A"; }\n', '"A"; }\n@font-face { font-family: B }\n')
+    assert add_font_rule(two, "@font-face { font-family: B }") == two
+    assert read_fonts(two + "/* @font-face { font-family: C } */") == ["A", "B"]
+    assert add_font_rule("", "@font-face {}") == "@font-face {}\n"
+
+
+@pytest.mark.parametrize("selector", ["html:root", "html, :root", "html,\n:root", "html /* x */ :root"])
+def test_a_font_rule_goes_above_the_whole_selector(selector):
+    before, root = '@import "x.css";\n/* mine */\n.card { top: 0 }\n', f"{selector} {{ --text: red }}"
+    assert add_font_rule(before + root, "@font-face {}") == f"{before}@font-face {{}}\n\n{root}"
+    assert add_font_rule(root, "@font-face {}") == f"@font-face {{}}\n\n{root}"
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_adding_an_earlier_font_file_again_uses_it(css, newline):
+    css.write_bytes(f":root {{{newline}  --text: red;{newline}}}{newline}".encode())
+    editor = Editor(find_theme("acme"))
+    add = lambda weight: editor.upload("--font", [sent("Acme.woff2", FIGTREE[weight])])["css"]
+    first, second = add(400), add(700)
+    assert second.index('"Acme.woff2"') < second.index('"Acme-2.woff2"')
+    again = add(400)
+    assert again.index('"Acme-2.woff2"') < again.index('"Acme.woff2"')  # the last one wins
+    assert again.count("@font-face") == 2 and len(again) == len(second)
+    assert add(400) == again
+    assert add(700) == second
+    assert editor.undo()["css"] == again
+
+
+def test_add_font_files(page, css):
+    before = css.read_text()
+    frame = page.frame_locator("iframe")
+    pick(page, "Font", FONT_FILES)
+    expect(page.get_by_label("Font", exact=True)).to_have_value("Acme")
+    values = saved(page, css)
+    assert values["--font"] == '"Acme", sans-serif'
+    assert read_fonts(css.read_text()) == ["Acme"]
+    assert [(css.parent / f"Acme-{x}.woff2").read_bytes() for x in ("Regular", "Bold")] == [*FIGTREE.values()]
+    # the heading uses the bold file and the subtitle the regular one
+    page.wait_for_function("""() => [...document.querySelector('iframe').contentDocument.fonts]
+        .filter((f) => f.status === 'loaded').map((f) => f.weight).sort().join() === '400,700'""")
+    expect(page.locator(".panel").get_by_text("isn't installed here")).to_have_count(0)
+
+    click_on(page, "#caption")  # and now it is in the list for one part
+    assert page.locator("#fonts option").first.get_attribute("value") == "Acme"
+    page.get_by_role("button", name="Undo").click()
+    expect(page.get_by_role("button", name="Undo")).to_be_disabled()  # one step for it all
+    assert css.read_text() == before
+    pick(page, "Font", FONT_FILES[:1])
+    expect(frame.locator(".caption")).to_have_css("font-family", "Acme, sans-serif")
+    values = saved(page, css)
+    assert values["--caption-font"] == '"Acme", sans-serif' and values["--font"] == DEFAULTS["--font"]
+    assert len(list(css.parent.glob("*.woff2"))) == 2  # the same file isn't kept twice
+
+
+def test_a_font_that_cannot_be_used_says_so(page, css):
+    before = css.read_bytes()
+    damaged = FIGTREE[400][:300] + bytes(len(FIGTREE[400]) - 300)  # only a browser can tell
+    pick(page, "Font", {"name": "Acme.woff2", "mimeType": "", "buffer": damaged})
+    problem = page.locator(".panel").get_by_text("Acme.woff2 can't be used: it is damaged")
+    expect(problem).to_be_visible()
+    page.wait_for_timeout(1200)
+    expect(problem).to_be_visible()  # not swept away by following the file
+    assert css.read_bytes() == before and len(list(css.parent.iterdir())) == 1
+    pick(page, "Font", FONT_FILES[:1])
+    expect(problem).to_have_count(0)
+    (css.parent / "Acme-Regular.woff2").write_bytes(damaged)  # by hand, later
+    expect(page.locator(".panel").get_by_text("recording will fail")).to_be_visible()
+
+
+def test_the_server_says_why_files_are_refused(page, css, monkeypatch):
+    monkeypatch.setattr("showrunner.themes.editor.read_font", lambda name, data: int("no such font"))
+    pick(page, "Font", FONT_FILES)
+    expect(page.locator(".panel").get_by_text("no such font")).to_be_visible()
+    page.wait_for_timeout(1200)
+    expect(page.locator(".panel").get_by_text("no such font")).to_be_visible()
+
+
+def test_add_move_and_remove_a_logo(page, css):
+    frame, before = page.frame_locator("iframe"), css.read_text()
+    look = lambda: frame.locator(".card").evaluate("""card => {
+        const s = getComputedStyle(card, '::before');
+        return [s.content, s.position, s.height, s.backgroundPosition, s.backgroundImage.split('/').pop()];
+    }""")
+    page.get_by_role("button", name="Title card").click()
+    expect(page.get_by_text("Logo height")).to_have_count(0)
+    assert look()[0] == "none"
+    pick(page, "Logo", svg())
+    expect(slider(page, "Logo height")).to_have_attribute("aria-valuenow", "120")
+    assert look() == ['""', "static", "120px", "50% 50%", 'logo.svg")']
+    expect(page.locator(".panel").get_by_text("logo.svg")).to_be_visible()
+    assert css.read_text() == set_variable(before, "--logo", 'url("logo.svg")')
+
+    slider(page, "Logo height").press("End")
+    page.get_by_role("combobox", name="Logo position").click()
+    page.get_by_role("option", name="Top right").click()
+    page.wait_for_timeout(600)
+    values = saved(page, css)
+    assert values["--logo-size"] == "400px" and values["--logo-position"] == "top right"
+    assert look()[1:4] == ["absolute", "400px", "100% 0%"]
+
+    page.get_by_role("button", name="Remove Logo").click()
+    expect(page.get_by_text("Logo height")).to_have_count(0)
+    page.wait_for_timeout(600)
+    assert saved(page, css)["--logo"] == "none" and look()[0] == "none"
+    page.get_by_role("button", name="Undo").click()
+    expect(slider(page, "Logo height")).to_be_visible()
+    assert look()[4] == 'logo.svg")'
+
+
+def test_a_logo_drawn_by_hand_is_left_to_advanced(page, css):
+    css.with_name("mine.svg").write_bytes(LOGO)
+    css.write_text('.card::before { content: url("mine.svg"); }')
+    card = page.frame_locator("iframe").locator(".card")
+    page.get_by_role("button", name="Title card").click()
+    expect(page.get_by_text("Set by a rule in Advanced")).to_have_count(1)
+    expect(page.get_by_role("button", name="Add a logo")).to_be_disabled()
+    style = card.evaluate("""card => { const s = getComputedStyle(card, '::before');
+        return [s.position, s.marginBottom, s.backgroundImage, s.flexShrink]; }""")
+    assert style == ["static", "0px", "none", "1"]
+
+
+def test_a_logo_named_by_hand_may_have_a_percent_sign(page, css):
+    css.with_name("50% mark.svg").write_bytes(LOGO)
+    css.write_text(':root { --logo: url("50% mark.svg"); }')
+    page.get_by_role("button", name="Title card").click()
+    expect(page.locator(".panel").get_by_text("50% mark.svg")).to_be_visible()
+
+
+def test_uploads_keep_the_rest_of_the_file(css):
+    css.write_bytes(b"/* mine */\r\n:root {\r\n  --text: red;\r\n}\r\n.card { top: 0 }")
+    editor = Editor(find_theme("acme"))
+    state = editor.upload("--heading-font", [sent("Acme.woff2", FIGTREE[400])])
+    assert state["fonts"] == ["Acme"]
+    assert css.read_bytes().replace(b"\r\n", b"\n") == (
+        b'/* mine */\n@font-face {\n  font-family: "Acme"; font-weight: 400; font-style: normal;\n'
+        b'  src: url("Acme.woff2");\n}\n\n:root {\n  --heading-font: "Acme", sans-serif;\n  --text: red;\n}\n'
+        b".card { top: 0 }")
+    editor.upload("--logo", [sent("a.svg", LOGO)])  # straight after, but a step of its own
+    editor.undo()
+    assert read_variables(css.read_text())["--heading-font"] and "--logo" not in css.read_text()
+
+
+@pytest.mark.parametrize("name,files", [
+    ("--logo", [("a.svg", b"<html/>")]), ("--logo", []), ("--logo", [("a.svg", LOGO), ("b.svg", LOGO)]),
+    ("--font", []), ("--font", [("a.woff2", FIGTREE[400]), ("b.woff2", b"nope")]), ("--text", [("a.svg", LOGO)]),
+    ("--x-font", [("a.woff2", FIGTREE[400])])])
+def test_refused_uploads_change_nothing(css, name, files):
+    before = css.read_bytes()
+    with pytest.raises(ValueError):
+        Editor(find_theme("acme")).upload(name, [sent(*f) for f in files])
+    assert css.read_bytes() == before and len(list(css.parent.iterdir())) == 1
+
+
+def upload(url, body, **headers):
+    request = urllib.request.Request(url + "theme/acme/upload", body, headers)
+    try:
+        with urllib.request.urlopen(request) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
+def test_uploads_are_checked_by_the_server(url, css):
+    body = json.dumps({"name": "--logo", "files": [sent("a.svg", LOGO)]}).encode()
+    origin = url.rstrip("/")
+    assert upload(url, body)[0] == 403
+    assert upload(url, body, Origin="https://evil.example")[0] == 403
+    assert upload(url, body, Origin=origin, Host="evil.example")[0] == 403
+    status, answer = upload(url, b"x" * (MAX_UPLOAD * 4 // 3 + 200_000), Origin=origin)
+    assert status == 400 and "too big" in answer
+    for bad in ({"name": "--logo"}, {"name": "--logo", "files": [{"name": "a.svg", "data": "!"}]},
+                {"name": "--logo", "files": [{"name": 5, "data": ""}]}, {"name": [], "files": []}):
+        assert upload(url, json.dumps(bad).encode(), Origin=origin)[0] == 400, bad
+    assert len(list(css.parent.iterdir())) == 1
+    assert upload(url, body, Origin=origin)[0] == 200
+    assert (css.parent / "a.svg").read_bytes() == LOGO
+
+
+def test_too_big_is_said_before_sending(page):
+    pick(page, "Font", [{"name": "a.woff2", "mimeType": "", "buffer": bytes(MAX_UPLOAD + 1)}])
+    expect(page.locator(".panel").get_by_text("Too big: the most is 15 MB.")).to_be_visible()
+
+
+def test_an_svg_opened_by_itself_runs_no_scripts(page, url, css):
+    css.with_name("logo.svg").write_bytes(LOGO)
+    page.goto(css.with_name("logo.svg").as_uri())
+    assert page.evaluate("document.documentElement.id") == "ran"
+    page.goto(url + "theme/acme/v/0/logo.svg")
+    assert page.evaluate("[document.documentElement.id, origin]") == ["", "null"]

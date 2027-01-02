@@ -7,9 +7,9 @@ from contextlib import contextmanager
 from http import HTTPStatus
 
 from .. import paths
-from ..themes.editor import TITLE, Editor
+from ..themes.editor import MAX_UPLOAD, TITLE, Editor
 from ..themes.theme import BASE_CSS, ThemeError
-from ..web import Handler, serve
+from ..web import MAX_BODY, Handler, serve
 from .library import Library
 from .theme_library import ThemeLibrary
 
@@ -51,7 +51,8 @@ class _Handler(Handler):
 
     def post(self, path: str) -> None:
         def answer() -> dict:
-            body = self.body()
+            upload = path.endswith("/upload")  # files are sent as base64, which is a third longer
+            body = self.body(MAX_UPLOAD * 4 // 3 + MAX_BODY if upload else MAX_BODY)
             match path.split("/")[1:]:
                 case ["themes", "new"]:
                     self.subject = paths.THEMES_DIR
@@ -61,6 +62,8 @@ class _Handler(Handler):
                     return self.themes.choose(body["name"])
                 case ["theme", name, "undo"]:
                     return self._editor(name).undo()
+                case ["theme", name, "upload"]:
+                    return self._editor(name).upload(body["name"], body["files"])
                 case ["theme", name, "save"] if isinstance(body.get("css"), str):
                     return self._editor(name).save_css(body["css"], body["version"])
                 case ["theme", name, "save"]:
@@ -92,7 +95,7 @@ class _Handler(Handler):
         except ThemeError:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
-        if not self.file(editor.folder, file):
+        if not self.file(editor.folder, file, sandbox=True):
             editor.missing.add(file)
 
 

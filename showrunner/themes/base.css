@@ -1,4 +1,8 @@
 /* Showrunner's default look. Loaded before every theme, so a theme only states what it changes. */
+
+/* Without this, the logo's file would be looked for beside this file, not the theme's. */
+@property --logo { syntax: "<url> | none"; inherits: true; initial-value: none; }
+
 :root {
   --font: system-ui, sans-serif;
   --text: #fff;
@@ -11,6 +15,9 @@
 /* One component at a time. Unless set, fonts and colors follow the ones above. */
 :root {
   --card-align: center;
+  --logo: none;                             /* on title cards: url("logo.svg") */
+  --logo-size: 120px;                       /* its height */
+  --logo-position: above;                   /* the heading; or top left, top or top right */
   --heading-font: var(--font);
   --heading-size: 96px;
   --heading-weight: 700;

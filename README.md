@@ -159,7 +159,9 @@ You can do all of this in `showrunner app`, under **Themes**, or from the comman
 1. `showrunner theme new acme` creates `~/.showrunner/themes/acme/theme.css`, filled in with the default colors and font.
 2. `showrunner theme edit acme` opens a live preview in your browser. Click a part of it (title card, heading, subtitle, caption, highlight or click) to change just that part. Changes save as you make them. **Advanced** shows the CSS itself. If the file also changed in your text editor in the meantime, you choose which version to keep. Or ask Claude to match the theme to your site.
 
-   Most themes only change the variables at the top of the file; any other CSS for `.card` and `.caption` works too. Put fonts and images in the same folder and use relative URLs.
+   **Add font files**, under each font, takes woff2, woff, ttf and otf files and uses them for that part; afterwards the font is in the list for the others too. Pick the regular, bold and italic files together and they work as one font. A weight you don't add is imitated. **Add a logo**, under **Title card**, takes an svg, png, jpg or webp. Files are copied into the theme's folder and stay there if you undo.
+
+   Most themes only change the variables at the top of the file; any other CSS for `.card` and `.caption` works too. By hand, put fonts and images in the same folder and use relative URLs: an `@font-face` rule for a font, and for a logo `--logo: url("logo.svg")` with `--logo-size` (its height) and `--logo-position` (`above` the heading, `top left`, `top` or `top right`). Only title cards show the logo.
 3. Use it with `"theme": "acme"` in a video's `DEMO`, or for every video by choosing **Make default** in the app. `SHOWRUNNER_THEME=acme` in `~/.showrunner/.env` does the same, and wins over the app's choice. `"theme": "default"` is the built-in look. To change the theme of a video you've already recorded, run `showrunner render <name> --theme acme`.
 
 A theme whose folder or `theme.css` is a link to somewhere else works in videos, but the app doesn't list or open it.
@@ -173,6 +175,8 @@ Title cards and captions can move. Add CSS animations to the theme and they play
 ```
 
 Each second of movement adds about 2.5 seconds to making the video, and up to about 20 MB of temporary files. Once an animation ends its last frame costs nothing, but an `infinite` one is drawn for as long as the card or caption is shown. Every animated card or caption also adds about 45 MB to the memory used while the video is put together, so 60 animated captions need about 4 GB. Only CSS animations and the Web Animations API work; animated GIFs, videos and scripts on timers don't. Cards also fade in and out over 0.3 seconds as usual. `theme edit --png` shows animations finished.
+
+The editor reads a font's family, weight and style from the file itself, except for woff2, where they come from its name: `Acme-BoldItalic.woff2` is the bold italic of Acme. If one is wrong, rename the file before adding it, or correct its `@font-face` rule under **Advanced**.
 
 The ring and pulse only take their colors from the theme (`--accent`, or `--ring-color` and `--click-color`). Captions are split by character count, so check the preview if you make their text larger.
 

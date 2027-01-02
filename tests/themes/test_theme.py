@@ -117,6 +117,55 @@ def test_theme_styles_card_with_local_image(browser, tmp_path):
     assert img.getpixel((1900, 1000)) == (0, 255, 0)
 
 
+LOGO = ("RGB", (200, 100), (0, 0, 255))
+
+
+def draw_card(browser, folder, theme, **settings):
+    folder.mkdir()
+    [card] = render_overlays(browser, folder, [Slide("title", {"heading": "Hi", **settings}, 0, 1)],
+                             [], 3, theme)
+    return Image.open(card.path).convert("RGB")
+
+
+def blue_box(image):
+    """Where the logo is: left, top, right, bottom."""
+    return image.getchannel("B").point(lambda v: 255 if v > 250 else 0).getbbox()
+
+
+@pytest.mark.parametrize("more,box", [
+    ("", None),
+    ("--logo-size: 200px; --card-align: left;", (200, None, 600, None)),
+    ("--logo-position: top left;", (100, 80, 340, 200)),
+    ("--logo-position: top;", (840, 80, 1080, 200)),
+    ("--logo-position: top right; --logo-size: 50px", (1720, 80, 1820, 130))])
+def test_logo_size_and_position(browser, tmp_path, more, box):
+    theme = write_theme(f':root {{ --card-background: #000; --text: #000; --logo: url("logo.png"); {more} }}')
+    Image.new(*LOGO).save(theme.css.parent / "logo.png")
+    left, top, right, bottom = blue_box(draw_card(browser, tmp_path / "w", theme))
+    if box is None:  # the middle, above the heading
+        assert (left, right, bottom - top) == (840, 1080, 120) and bottom < 540
+    else:
+        assert all(want is None or want == got for want, got in zip(box, (left, top, right, bottom)))
+
+
+def test_logo_shows_in_png(tmp_path):
+    theme = write_theme(':root { --logo: url("logo.png"); --logo-position: top left; }')
+    Image.new(*LOGO).save(theme.css.parent / "logo.png")
+    img = Image.open(save_png(theme, tmp_path / "t.png")).convert("RGB")
+    assert img.getpixel((110, 90)) == (0, 0, 255) and img.getpixel((110, 1170)) != (0, 0, 255)
+
+
+def test_logo_variables_alone_change_nothing(browser, tmp_path):
+    by_hand = '.card::before { content: url("logo.png"); margin-bottom: 9px }'
+    for i, css in enumerate(("", by_hand)):
+        plain = write_theme(css, f"plain{i}")
+        sized = write_theme(f":root {{ --logo-size: 300px; --logo-position: top right }} {css}", f"sized{i}")
+        for theme in (plain, sized):
+            Image.new(*LOGO).save(theme.css.parent / "logo.png")
+        assert draw_card(browser, tmp_path / f"a{i}", plain).tobytes() == \
+            draw_card(browser, tmp_path / f"b{i}", sized).tobytes()
+
+
 def test_theme_can_animate_cards_and_captions(browser, tmp_path):
     fade = "@keyframes fade { from { opacity: 0; } }"
     theme = write_theme(f"{fade} .card h1, .caption {{ animation: fade .2s; }}")
@@ -163,6 +212,7 @@ def test_image_missing_from_an_animation_is_reported(browser, tmp_path, keyframe
 
 @pytest.mark.parametrize("css,message", [
     ('.card::before { content: url("gone.png"); }', "gone.png"),
+    (':root { --logo: url("gone.png"); }', "gone.png"),
     ('@font-face { font-family: Gone; src: url("gone.woff2"); } :root { --font: Gone; }', "gone.woff2"),
     ('@font-face { font-family: Gone; src: url("gone.woff2"); } :root { --heading-font: Gone; }',
      "gone.woff2"),

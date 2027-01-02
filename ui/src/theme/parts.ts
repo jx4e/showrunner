@@ -1,12 +1,14 @@
 /** The parts of a video that can be clicked and edited, and the settings each one has. */
-export type Kind = 'font' | 'size' | 'weight' | 'color' | 'align' | 'background';
+export type Kind = 'font' | 'size' | 'weight' | 'color' | 'align' | 'background' | 'logo' | 'place';
 
 export interface Setting {
   name: string;  // the CSS variable it writes
   label: string;
   kind: Kind;
   /** The computed style to read, if not the kind's usual one. */
-  prop?: 'borderTopLeftRadius';
+  prop?: 'borderTopLeftRadius' | 'height';
+  /** It is the logo's, which the card draws as its ::before. */
+  ofLogo?: true;
   min?: number;
   max?: number;
 }
@@ -45,6 +47,9 @@ export const PARTS: Record<PartId, Part> = {
     settings: [
       { name: '--card-background', label: 'Background', kind: 'background' },
       { name: '--card-align', label: 'Alignment', kind: 'align' },
+      { name: '--logo', label: 'Logo', kind: 'logo', ofLogo: true },
+      { name: '--logo-size', label: 'Logo height', kind: 'size', prop: 'height', min: 40, max: 400, ofLogo: true },
+      { name: '--logo-position', label: 'Logo position', kind: 'place', ofLogo: true },
     ],
   },
   heading: { label: 'Heading', el: '#heading', settings: text('heading', 40, 200) },

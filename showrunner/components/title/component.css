@@ -6,3 +6,16 @@
   font-family: var(--subtitle-font); font-size: var(--subtitle-size); font-weight: var(--subtitle-weight);
   color: var(--subtitle-color); margin: 28px 0 0;
 }
+
+/* The theme's logo. Only when it has one, so that its own .card::before is otherwise left alone. */
+@container not style(--logo: none) {
+  .card::before {
+    content: ""; flex: none; height: var(--logo-size); margin-bottom: 48px;
+    background: var(--logo) var(--card-align) / contain no-repeat;
+  }
+  @container not style(--logo-position: above) {
+    .card::before {
+      position: absolute; inset: 80px 100px auto; background-position: var(--logo-position);
+    }
+  }
+}

@@ -1,7 +1,9 @@
 /** One control per kind of setting. Each shows a computed CSS value and reports a new one. */
+import { FileInput } from '@astryxdesign/core/FileInput';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Slider } from '@astryxdesign/core/Slider';
+import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
@@ -14,7 +16,10 @@ interface ControlProps {
   value: string;
   isDisabled: boolean;
   onChange: (value: string) => void;
-  hasFont: (font: string) => boolean;
+  fonts: string[];  // that the theme brings itself
+  fontProblem: (font: string) => string;
+  uploadProblem: string;
+  onUpload: (files: File[]) => Promise<void>;
 }
 
 const FONTS = [SYSTEM_FONT, 'Arial', 'Avenir Next', 'Courier New', 'Futura', 'Georgia', 'Gill Sans', 'Helvetica Neue',
@@ -35,24 +40,31 @@ function Amount({ label, value, min, max, unit, isDisabled, isLabelHidden = fals
     valueDisplay="text" formatValue={(v) => `${Math.round(v)}${unit}`} onChange={onChange} />;
 }
 
-function Font({ setting, value, isDisabled, onChange, hasFont }: ControlProps) {
+function Upload({ label, accept, isMultiple, isDisabled, uploadProblem, onUpload }: {
+  label: string; accept: string; isMultiple?: boolean } & Pick<ControlProps, 'isDisabled' | 'uploadProblem' | 'onUpload'>) {
+  return <FileInput label={label} isLabelHidden placeholder={label} accept={accept} isMultiple={isMultiple} isDisabled={isDisabled}
+    size="sm" value={null} onChange={() => {}} changeAction={async (files) => { if (files) await onUpload([files].flat()); }}
+    status={uploadProblem ? { type: 'error', message: uploadProblem } : undefined} />;
+}
+
+function Font({ setting, value, isDisabled, onChange, fonts, fontProblem, ...upload }: ControlProps) {
   const [draft, setDraft] = useState<string | null>(null);  // what is being typed, which may not be a font yet
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current!.setAttribute('list', 'fonts'), []);  // TextInput has no prop for it
   const first = value.split(',')[0]!.trim().replace(/^["']|["']$/g, '');
   const font = draft ?? (first === 'system-ui' ? SYSTEM_FONT : first);
-  const clean = font.trim().replace(/["'\\;{}]/g, '');
+  const clean = font.trim().replace(/["'\\;{}]/g, ''), problem = clean && fontProblem(clean);
   return <>
     <TextInput label={setting.label} isLabelHidden value={font} isDisabled={isDisabled} ref={input} autoComplete="off"
       hasSpellCheck={false} onFocus={() => input.current!.select()} onBlur={() => setDraft(null)}
-      status={clean && !hasFont(clean)
-        ? { type: 'warning', message: "This font isn't installed here, so videos will use a fallback." } : undefined}
+      status={problem ? { type: 'warning', message: problem } : undefined}
       onChange={(text) => {
         setDraft(text);
         const name = text.trim().replace(/["'\\;{}]/g, '');
         if (name) onChange(name === SYSTEM_FONT ? 'system-ui, sans-serif' : `"${name}", sans-serif`);
       }} />
-    <datalist id="fonts">{FONTS.map((f) => <option key={f} value={f} />)}</datalist>
+    <datalist id="fonts">{[...new Set([...fonts, ...FONTS])].map((f) => <option key={f} value={f} />)}</datalist>
+    <Upload label="Add font files" accept=".woff2,.woff,.ttf,.otf" isMultiple isDisabled={isDisabled} {...upload} />
   </>;
 }
 
@@ -83,6 +95,14 @@ function Background({ setting: { label }, value, isDisabled, onChange }: Control
   </>;
 }
 
+/** The name of the file in a url(), or '' for none. */
+function fileName(value: string) {
+  const name = value.match(/([^/"'()]+)["']?\)$/)?.[1] ?? '';
+  try { return decodeURIComponent(name); } catch { return name; }  // a bare % is fine in CSS
+}
+
+const PLACES: Record<string, string> = { above: 'Above the heading', 'top left': 'Top left', top: 'Top center', 'top right': 'Top right' };
+
 export const CONTROLS: Record<Kind, (props: ControlProps) => ReactNode> = {
   font: Font,
   background: Background,
@@ -102,4 +122,11 @@ export const CONTROLS: Record<Kind, (props: ControlProps) => ReactNode> = {
       <SegmentedControlItem value="center" label="Center" />
       <SegmentedControlItem value="right" label="Right" />
     </SegmentedControl>,
+  logo: ({ value, ...props }) => <>
+    {value !== 'none' && <Text size="sm" className="filename">{fileName(value)}</Text>}
+    <Upload label={value === 'none' ? 'Add a logo' : 'Replace the logo'} accept=".svg,.png,.jpg,.jpeg,.webp" {...props} />
+  </>,
+  place: ({ setting, value, isDisabled, onChange }) =>
+    <Selector label={setting.label} isLabelHidden value={value} isDisabled={isDisabled} onChange={onChange}
+      options={Object.entries({ [value]: value, ...PLACES }).map(([v, label]) => ({ value: v, label }))} />,
 };
