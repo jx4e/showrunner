@@ -134,7 +134,9 @@ run's video): free, and the app needn't be running.
 ```
 
    `offset` is seconds from the start of `line`; `x`, `y` are the middle of the view on the 1920x1080
-   page. An added zoom stays until the next zoom or slide, so add one with `"scale": 1` to go back out.
+   page, and can't be given at `scale` 1. When you raise `scale` a lot, give `x` and `y` too: the
+   recording doesn't know what the zoom was for, so the element can end up outside the view. An added zoom
+   stays until the next zoom or slide, so add one with `"scale": 1` to go back out.
 3. Render, and read any `skipped an edit` warning: that edit had nothing to act on. Then check the contact sheet.
 
 Captions only change what is shown; for different speech, edit NARRATION and record again. The file

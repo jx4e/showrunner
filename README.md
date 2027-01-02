@@ -127,7 +127,7 @@ An edits file can have any of these:
 - **`zooms`** takes any of these for each zoom, or only `"remove": true`:
   - `line` and `offset`: when it starts, in seconds after that line does. Without `line` it stays with its own line, and without `offset` it starts as the line does.
   - `seconds`: how long it takes to move.
-  - `scale`, `x` and `y`: `scale` 1 is the whole page and 2 is twice as large. `x` and `y` are the middle of the view on the 1920x1080 page.
+  - `scale`, `x` and `y`: `scale` 1 is the whole page and 2 is twice as large. `x` and `y` are the middle of the view on the 1920x1080 page, and can't be given at `scale` 1. Without them, a view at an edge of the page stays against it and any other keeps its middle. A much larger `scale` can still leave out what the zoom was for, so give `x` and `y` with it.
 - **`add_zooms`** takes the same, and needs `line` and `scale`. `seconds` is 0.7 unless set. The camera stays there until the next zoom or slide, so add one with `"scale": 1` to go back out.
 
 Every slide returns the camera to the whole page. If a zoom starts while another is still moving, it takes over from where that one got to.

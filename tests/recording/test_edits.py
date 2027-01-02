@@ -79,8 +79,25 @@ def test_zooms_can_be_added_removed_moved_and_retimed(tmp_path):
         Zoom(3.5, 0.25, View(960, 540, 960)),
         Zoom(5.0, 0.1, View(480, 270, 960)),
         Zoom(6.0 + FADE, 0.0, View()),
-        Zoom(9.0, 0.7, View(1440, 135, 480)),  # kept on the page, and centred on the same height
+        Zoom(9.0, 0.7, View(1440, 0, 480)),  # kept on the page, and still at the top of it
         Zoom(10.0, 0.7, View())]  # so the last slide has nothing to put back
+
+
+@pytest.mark.parametrize("target,width,expected", [
+    ((85, 120), 960, View(0, 0, 480)),  # all four corners, each with something close to it
+    ((1835, 120), 960, View(1440, 0, 480)),
+    ((85, 960), 960, View(0, 810, 480)),
+    ((1835, 960), 960, View(1440, 810, 480)),
+    ((1835, 540), 1100, View(1440, 405, 480)),  # only one edge
+    ((700, 500), 960, View(460, 365, 480)),  # no edge
+    ((960, 540), 1920, View(720, 405, 480)),  # the whole page, so every edge
+])
+def test_a_new_scale_keeps_what_the_zoom_was_showing(tmp_path, target, width, expected):
+    recording = made(zooms=[Zoom(3.5, 0.7, View.around(*target, width))])
+    result = apply(recording, edit(tmp_path, zooms={"a/zoom1": {"scale": 4}}))
+    assert result.recording.zooms[0].view == expected
+    assert expected.x <= target[0] <= expected.x + expected.width
+    assert expected.y <= target[1] <= expected.y + expected.height
 
 
 def test_moving_a_zoom_to_another_line(tmp_path):
@@ -151,6 +168,15 @@ def test_reports_an_edit_with_nothing_to_act_on(tmp_path, capsys, content, name,
     assert name in err and missing in err and str(found.path) in err and err.count("\n") == 1
 
 
+def test_reports_a_position_for_a_zoom_that_shows_the_whole_page(tmp_path):
+    recording = made(zooms=[Zoom(3.5, 0.7, IN), Zoom(5.0, 0.5, View())])
+    result = apply(recording, edit(tmp_path, zooms={"a/zoom2": {"x": 300}}))
+    assert "zoom 'a/zoom2': x and y do nothing here" in result.skipped[0]
+    assert result.recording == recording and not any(x.change for x in result.parts)
+    result = apply(recording, edit(tmp_path, zooms={"a/zoom2": {"x": 600, "scale": 2}}))
+    assert not result.skipped and result.recording.zooms[1].view == View(120, 270, 960)
+
+
 def test_reports_edits_that_no_longer_fit_the_demo(tmp_path):
     found = edit(tmp_path, captions={"a": "x"},
                  slides={"a/slide1": {"component": "title", "settings": {"heading": "x"}}})
@@ -170,6 +196,10 @@ TITLE = '"component": "title"'
     ('{"caption": {}}', "can't have 'caption'; choose from: captions, slides, zooms, add_zooms"),
     ('{"captions": {"a": 5}}', "'a' must be text"),
     ('{"captions": {"a": "x", "a": "y"}}', "'a' is there twice"),
+    (r'{"captions": {"a": "bad \ud83d here"}}', r"'\ud83d' is only half of a character"),
+    (f'{{"slides": {{"a/slide1": {{{TITLE}, "settings": {{"heading": "\\ude00"}}}}}}}}',
+     "only half of a character"),
+    (r'{"captions": {"\ud83d": "x"}}', "only half of a character"),
     ('{"slides": {"slide1": {}}}', "'slide1' isn't a slide"),
     ('{"slides": {"a/zoom1": {}}}', "'a/zoom1' isn't a slide"),
     ('{"slides": {"a/slide1": {"settings": {"heading": "x"}}}}', "needs 'component'"),
@@ -190,6 +220,8 @@ TITLE = '"component": "title"'
     ('{"zooms": {"a/zoom1": {"scale": true}}}', "scale must be a number"),
     ('{"zooms": {"a/zoom1": {"scale": 0.5}}}', "scale must be a number from 1 to 10"),
     ('{"zooms": {"a/zoom1": {"x": NaN}}}', "x must be a number"),
+    ('{"zooms": {"a/zoom1": {"scale": 1, "x": 300}}}', "x and y do nothing at scale 1"),
+    ('{"add_zooms": [{"line": "a", "scale": 1.0, "y": 0}]}', "x and y do nothing at scale 1"),
     ('{"zooms": {"a/zoom1": {"line": 1}}}', "line must be a narration key"),
     ('{"add_zooms": {}}', "add_zooms must be a list"),
     ('{"add_zooms": [{"line": "a"}]}', "add_zooms number 1 needs 'scale'"),
@@ -202,6 +234,12 @@ def test_refuses_a_file_with_a_mistake_in_it(tmp_path, text, message):
     with pytest.raises(EditsError) as e:
         load(path)
     assert message in str(e.value) and str(path) in str(e.value)
+
+
+def test_reads_a_character_written_as_two_escapes(tmp_path):
+    path = tmp_path / "shown.edits.json"
+    path.write_text(r'{"captions": {"a": "\ud83d\ude00"}}')
+    assert load(path).captions == {"a": "\U0001f600"}
 
 
 def test_timeline_shows_references_times_and_edits(tmp_path):

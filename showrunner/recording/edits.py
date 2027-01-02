@@ -76,8 +76,9 @@ def file_for(script: Path) -> Path:
 def load(path: Path) -> Edits:
     """Read and check the whole file. No file means no edits."""
     try:
-        return _check(path, json.loads(path.read_text(encoding="utf-8"),
-                                       object_pairs_hook=_no_repeats))
+        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_no_repeats)
+        _check_characters(data)
+        return _check(path, data)
     except FileNotFoundError:
         return Edits(path)
     except EditsError as e:
@@ -93,6 +94,15 @@ def _no_repeats(pairs: list[tuple[str, object]]) -> dict:
         if names.count(name) > 1:
             raise EditsError(f"{name!r} is there twice; put both changes in one entry")
     return dict(pairs)
+
+
+def _check_characters(data: object) -> None:
+    """JSON allows half of an emoji's two \\u escapes, which can't be drawn or printed."""
+    try:
+        json.dumps(data, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError as e:
+        raise EditsError(f"{e.object[e.start]!r} is only half of a character; "
+                         "write the whole character, or both of its \\u escapes") from None
 
 
 def _check(path: Path, data: object) -> Edits:
@@ -165,6 +175,9 @@ def _check_zoom(where: str, edit: dict) -> None:
                 or not low <= value <= high):  # refuses NaN too
             raise EditsError(f"{where}: {name} must be a number from {low} to {high}, "
                              f"got {value!r}")
+    if edit.get("scale") == 1 and edit.keys() & {"x", "y"}:
+        raise EditsError(f"{where}: x and y do nothing at scale 1, which is the whole page; "
+                         "leave them out or give a larger scale")
 
 
 def sections(recording: Recording) -> dict[str, tuple[float, float]]:
@@ -208,6 +221,21 @@ def _find(parts: dict[str, Part], spans: dict[str, tuple[float, float]], ref: st
     raise _Skip(f"{line!r} has no {name}")
 
 
+def _aim(view: View) -> tuple[float, float]:
+    """Where to point a view of another size so that it still shows what `view` was for.
+
+    The recording doesn't say what that was. It is near the middle, unless the view was stopped
+    by an edge of the page: then it is somewhere towards that edge, so aim at the edge.
+    """
+    def along(start: float, size: float, page: float) -> float:
+        low, high = start == 0, start == page - size
+        if low == high:
+            return start + size / 2
+        return 0.0 if low else page
+
+    return along(view.x, view.width, WIDTH), along(view.y, view.height, HEIGHT)
+
+
 def _change_zoom(zoom: Zoom, line: str, edit: dict, recording: Recording,
                  spans: dict[str, tuple[float, float]]) -> Zoom:
     """`zoom`, which comes after `line`, with the fields that `edit` gives."""
@@ -224,9 +252,12 @@ def _change_zoom(zoom: Zoom, line: str, edit: dict, recording: Recording,
         if any(x.start <= start < x.end for x in recording.slides):
             raise _Skip(f"a slide covers the app at offset {offset} from {line!r}")
     if edit.keys() & {"scale", "x", "y"}:
-        x, y = view.center
+        x, y = _aim(view)
         view = View.around(edit.get("x", x), edit.get("y", y),
                            WIDTH / edit["scale"] if "scale" in edit else view.width)
+        if view == View() and edit.keys() & {"x", "y"}:
+            raise _Skip("x and y do nothing here, as it shows the whole page; "
+                        "give a scale above 1 too")
     return Zoom(start, edit.get("seconds", zoom.duration), view)
 
 
