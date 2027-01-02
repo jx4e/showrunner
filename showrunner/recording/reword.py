@@ -86,6 +86,7 @@ def speak(rows: Sequence[Row], preset: Preset) -> Voices:
             found[key] = voiceover.synthesize(text, before, after, preset)
         except Exception as e:
             raise VoiceFailed(
-                f"couldn't generate the narration of {key!r}: {e}. What was generated before it is "
-                "kept, so running the command again doesn't pay for that twice") from e
+                f"couldn't generate the narration of {key!r}: {voiceover.why_failed(e)}. What was "
+                "generated before it is kept, so trying again doesn't pay for that twice"
+            ) from None  # the error itself may have the API key in it
     return found

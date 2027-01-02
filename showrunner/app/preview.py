@@ -17,7 +17,7 @@ from ..recording.edits import Edited
 from ..themes.editor import folder_version
 from ..themes.theme import DEFAULT, Theme
 from ..video.animation import HEIGHT, SEEK, SETTLE, WIDTH
-from ..video.clock import FPS
+from ..video.clock import FPS, Clock
 from ..video.compose import place_speech
 from ..video.marks import mark_html, place_marks
 from ..video.overlays import (CAPTION_BOTTOM, CAPTION_MARGIN, FITS, PLACE, SHIFT, caption_cues,
@@ -25,9 +25,11 @@ from ..video.overlays import (CAPTION_BOTTOM, CAPTION_MARGIN, FITS, PLACE, SHIFT
 from ..video.render import View, Zoom, between, fades_in
 
 
-def plan(result: Edited, refs: list[str], theme: Theme, images: str) -> dict:
-    """`refs`: what the edits file calls each slide, in order. `images`: the address of the
-    recording's image files."""
+def plan(result: Edited, refs: list[str], theme: Theme, sounds: dict[str, str],
+         images: str) -> dict:
+    """`refs`: what the edits file calls each slide, in order. `sounds`: where the page can get
+    the audio of each line that has some, by key. `images`: the address of the recording's image
+    files."""
     recording, clock = result.recording, result.clock
     zero, end = recording.trim_start, recording.end
     spoken = place_speech(recording, clock)
@@ -60,20 +62,22 @@ def plan(result: Edited, refs: list[str], theme: Theme, images: str) -> dict:
             "draw": {"html": caption_html(x), "bottom": CAPTION_BOTTOM - CAPTION_MARGIN}}
             for i, x in enumerate(place_captions(cues, end, clock))]
     return {
-        "zero": zero, "length": end - zero, "keep": _kept(clock.cuts, zero, end),
+        "zero": zero, "length": end - zero, "duration": clock.at(end) - zero,
+        "keep": _kept(clock, zero, end),
+        "holds": [{"at": at - zero, "seconds": seconds} for at, seconds in clock.holds],
         "camera": camera(recording.zooms, zero), "overlays": overlays,
-        "sounds": [{"line": i, "start": span[0] - zero, "end": span[1] - zero}
-                   for i, x in enumerate(recording.lines) if x.audio
-                   and (span := clock.span(x.start, x.start + x.duration))]}
+        "sounds": [{"line": key, "url": sounds[key], "start": start - zero,
+                    "end": start + length - zero}
+                   for key, (start, length) in spoken.items() if key in sounds]}
 
 
-def _kept(cuts: tuple[tuple[float, float], ...], zero: float, end: float) -> list[dict]:
-    """The sections that are left, and when each starts in the video."""
-    kept, at, start = [], 0.0, zero
-    for a, b in [*cuts, (end, end)]:
-        if a > start:
-            kept.append({"from": start - zero, "to": a - zero, "at": at})
-            at += a - start
+def _kept(clock: Clock, zero: float, end: float) -> list[dict]:
+    """The sections that are left, and when each starts in the video. A hold starts a new one."""
+    kept, start = [], zero
+    for a, b in sorted([*clock.cuts, *((at, at) for at, _ in clock.holds), (end, end)]):
+        if start < min(a, end):
+            kept.append({"from": start - zero, "to": min(a, end) - zero,
+                         "at": clock.at(start) - zero})
         start = max(start, min(b, end))
     return kept
 

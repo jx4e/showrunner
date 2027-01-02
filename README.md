@@ -174,13 +174,24 @@ You can change what is said, a slide's text or the timing of its steps, a captio
 
 Open `showrunner app`, choose a video and press **Edit**. Under the video is a timeline of its narration, slides, captions, zooms and cuts. Click one to change just that; with nothing selected you can choose the theme. Add zooms and cuts at the moment you are looking at: a cut added while a line is spoken takes out the whole line, and otherwise it ends by the next one. Changes save as you make them, to the file described below, and you can undo them while the app runs. **Back to the original recording** removes them all.
 
-The preview plays the kept recording with your changes over it, drawn and timed by the code that builds the video. It isn't the finished video: it can pause for a moment at a cut, a caption can sit a pixel or two off, and strong colors can look slightly different. **Render** builds the mp4 in the background. If you cancel it or it fails, the earlier mp4 stays. It never spends credits.
+The preview plays the kept recording with your changes over it, drawn and timed by the code that builds the video. It isn't the finished video: it can pause for a moment at a cut, a caption can sit a pixel or two off, and strong colors can look slightly different. **Render** builds the mp4 in the background. If you cancel it or it fails, the earlier mp4 stays. It spends credits only on [new narration](#narration-in-the-app), and asks first.
 
-A video can be edited if its recording was kept. Otherwise its page says why not; recording the demo again is the way to edit it. The app only edits demos whose script is in `~/.showrunner/demos/`. One you recorded from a path elsewhere keeps its edits beside that script, so change them [in the file](#in-the-file) and run `showrunner render <path>`. What is said, callouts, spotlights, steps, the timing of a slide's steps and a chart's values can't be changed here yet: use the file for those. Images can't be changed in either.
+A video can be edited if its recording was kept. Otherwise its page says why not; recording the demo again is the way to edit it. The app only edits demos whose script is in `~/.showrunner/demos/`. One you recorded from a path elsewhere keeps its edits beside that script, so change them [in the file](#in-the-file) and run `showrunner render <path>`. Callouts, spotlights, steps, the timing of a slide's steps and a chart's values can't be changed here yet: use the file for those. Images can't be changed in either.
 
-The preview doesn't show callouts, spotlights, steps or [new wording](#new-wording) from the file, and says so when there are any. **Render** does include them. If new wording hasn't been generated yet, it stops and gives you the command that shows the cost.
+The preview doesn't show callouts, spotlights or steps, and says so when there are any. **Render** does include them.
 
 Dry and real runs share the edits. The page says which one you are editing, and warns you about cuts, as the two runs' times differ.
+
+#### Narration in the app
+
+Click a narration line and type what it should say. Typing, saving and previewing are free. Under the words is their new length, worked out from the number of words until the audio exists, and what the video does about it: takes out a pause, holds the picture still, or warns you that recording again would be better. The preview already plays that timing, and is silent where there is no audio yet. The timeline marks a pause that is taken out with stripes, and a held picture with a double line.
+
+- **Generate and listen** generates only that line, so that you can hear it first. A line that is generated already has **Listen**, which is free.
+- **Render** generates whatever else is needed. That includes the lines beside the new words, which are [spoken again](#new-wording).
+
+Both first ask you to agree to the number of characters, and show how many you have left if your API key may read that. They never generate more than you agreed to. What is generated is kept in the cache, so listening first costs nothing extra if you keep the words. If you change them again, you pay for that line again, but not for the lines beside it, as only a render needs those.
+
+If ElevenLabs refuses or can't be reached, the page says why. The video and all that was generated stay. A dry run's video never costs anything and has no sound. After you change `~/.showrunner/.env`, start the app again.
 
 ### In the file
 
@@ -258,7 +269,7 @@ Because they are times, cuts don't move when you record again, and a dry run's t
 
 ### New wording
 
-Write the new words under `narration`, by the line's key. The audio is new, so a real video costs ElevenLabs credits, and **nothing is generated until you have seen how many**:
+Type them [in the app](#narration-in-the-app), or write them under `narration`, by the line's key. The audio is new, so a real video costs ElevenLabs credits, and **nothing is generated until you have seen how many**:
 
 ```
 $ showrunner render counter
@@ -316,7 +327,7 @@ Callouts look like captions, with an arrow and border in `--accent`, unless you 
 |---|---|
 | `cli.py`, `paths.py` | the commands, and where files are kept |
 | `web.py` | the local web server under the app |
-| `app/` | `showrunner app`: its addresses, the videos with their thumbnails, the list of themes, and the video editor: `video_editor.py` changes the edits file, `preview.py` tells the page what to show when, and `renders.py` builds videos in the background |
+| `app/` | `showrunner app`: its addresses, the videos with their thumbnails, the list of themes, and the video editor: `video_editor.py` changes the edits file, `preview.py` tells the page what to show when, `movement.py` finds out in the background what moves, for the timing of new narration, and `renders.py` builds videos in the background |
 | `recording/` | runs a demo in the browser, captures it and generates the narration; also keeps the recording and applies edits to it, with `reword.py` for what new wording costs and `pacing.py` for making room for it |
 | `video/` | builds the mp4: zooms, title cards, captions, callouts and steps (`placement.py` finds room for them), highlight rings, click pulses and spotlights, animations, audio; `clock.py` says where each moment of the recording is in the video once cuts are made and frames are held, and `stillness.py` when its picture is moving; also the `check` script |
 | `components/` | the kinds of slide, a folder each |
@@ -325,7 +336,7 @@ Callouts look like captions, with an arrow and border in `--accent`, unless you 
 | `example/` | the sample site used by `selftest` and the tests |
 | `skill/` | the Claude Code skill and its example demo |
 
-`tests/` has the same layout.
+`tests/` has the same layout. No test can reach ElevenLabs: `tests/fake_voice/` stands in for it, and says tones.
 
 To add a kind of slide, add a folder to `components/`; nothing else changes. `settings.toml` lists its settings:
 

@@ -119,6 +119,12 @@ def test_other_websites_are_refused(url):
     assert get(url + "a.mp4")[1]["Cross-Origin-Resource-Policy"] == "same-origin"
 
 
+def test_other_websites_cannot_frame_it(url, folder):
+    """A click inside a frame counts as the page's own, so it could agree to spend credits."""
+    for path in ("", "a.mp4", "none"):
+        assert get(url + path)[1]["Content-Security-Policy"] == "frame-ancestors 'self'"
+
+
 def test_a_port_in_use_says_what_to_do(url):
     with pytest.raises(ServerError, match="--port"):
         with serve(Files, int(url.rstrip("/").rpartition(":")[2])):

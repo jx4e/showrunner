@@ -12,12 +12,14 @@ from playwright.sync_api import expect, sync_playwright
 from showrunner import paths
 from showrunner.app.server import serve_app
 from showrunner.recording import saved
+from showrunner.recording.saved import Line
 from showrunner.themes.theme import create_theme
 from showrunner.video.callouts import Callout, Element, Steps
 from showrunner.video.marks import Spotlight
 
 FPS = 30
 ZERO = 0.51  # as in conftest.py
+VOICE = ("test-voice", "test-model")
 
 
 @pytest.fixture
@@ -239,20 +241,183 @@ def test_theme(page, file, url):
     assert not file.exists()
 
 
-def test_narration_cannot_be_changed(page):
-    item(page, "Line at 0:02.5").click()
-    page.get_by_text("What is said can't be changed here").wait_for()
-    assert page.locator("aside textarea, aside input").count() == 0
-
-
-def test_says_that_new_wording_and_callouts_are_not_in_the_preview(context, url, file, keep):
+def test_says_that_callouts_are_not_in_the_preview(context, url, keep):
     keep(callouts=[Callout("One", 700, 400, 300, 200, ZERO + 5, ZERO + 7)])
     page = context.new_page()
     open_editor(page, url)
     page.get_by_text("A callout isn't in the preview").wait_for()
-    assert page.get_by_text("old narration").count() == 0
-    file.write_text('{"narration": {"a": "Other words."}}')
-    page.get_by_text("The preview has the old narration").wait_for()
+
+
+# ---- What is said
+
+LONG = "one two three four five six seven eight nine ten"  # 48 characters, which take 3.85 s
+
+
+@pytest.fixture
+def real(context, url, keep, voice):
+    """The editor of a real recording, in which every sound that is played is noted."""
+    keep(dry_run=False, voice=VOICE)
+    page = context.new_page()
+    page.add_init_script("""
+        window.played = [];
+        const play = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function () {
+            if (!this.src.includes('/raw')) played.push(new URL(this.src).pathname);
+            return play.call(this); };""")
+    open_editor(page, url, "real")
+    return page
+
+
+def dialog(page):
+    return page.get_by_role("alertdialog")
+
+
+def test_a_line_is_reworded_heard_and_rendered_with_its_cost_first(real, file, voice):
+    voice.tell(seconds={"Alpha.": 1.6, "Beta comes second.": 1.8}, left=9_932)
+    item(real, "Line at 0:02.5").click()
+    words = real.get_by_label("Words to say")
+    words.fill("Alpha.")
+    is_saved(real)
+    assert read(file) == {"narration": {"a": "Alpha."}}
+    length = real.get_by_test_id("length")
+    expect(length).to_have_text("About 1.0 s, estimated from the words. It was 2.5 s.")
+    real.get_by_text("They take 6 characters").wait_for()
+    real.get_by_text("New narration isn't generated yet").wait_for()
+    expect(item(real, "Caption at 0:02.5: Alpha[.]")).to_be_visible()
+
+    press(real, "Generate and listen")
+    expect(dialog(real)).to_contain_text("Spend ElevenLabs credits on 6 characters?")
+    expect(dialog(real)).to_contain_text("Rendering will need 18 more")
+    expect(dialog(real)).to_contain_text("You have 9,932 characters left.")
+    press(real, "Cancel")
+    press(real, "Render")
+    expect(dialog(real)).to_contain_text("on 24 characters?")
+    expect(dialog(real)).to_contain_text("New words: a 6. Spoken again")
+    press(real, "Cancel")
+    assert voice.said == ["(credits)"] * 2 and real.evaluate("played") == []
+    assert real.get_by_role("progressbar").count() == 0
+
+    press(real, "Generate and listen")
+    press(real, "Generate 6 characters")
+    real.wait_for_function("() => played.length")
+    assert real.evaluate("played")[0].startswith("/voice/") and voice.said[-1] == "Alpha."
+    expect(length).to_have_text("1.6 s. It was 2.5 s.")
+    expect(real.get_by_role("button", name="Listen", exact=True)).to_be_visible(timeout=10_000)
+    press(real, "Listen")
+    press(real, "Stop")
+    assert voice.said.count("Alpha.") == 1
+
+    press(real, "Render")
+    press(real, "Generate 18 characters")
+    real.get_by_text("The video is ready").wait_for(timeout=90_000)
+    assert voice.said == [*["(credits)"] * 3, "Alpha.", "(credits)", "Beta comes second."]
+    press(real, "Render")  # all is paid for, so there is nothing to ask
+    real.get_by_role("progressbar").wait_for()
+    press(real, "Use the recorded words")
+    is_saved(real)
+    assert not file.exists() and len(voice.said) == 6
+
+
+def test_the_balance_and_errors_are_in_plain_words_and_block_nothing(real, voice):
+    voice.tell(fails={"(credits)": "network", "Alpha.": [401, {"detail": {
+        "status": "quota_exceeded", "message": "You have 3 credits remaining."}}]})
+    item(real, "Line at 0:02.5").click()
+    real.get_by_label("Words to say").fill("Alpha.")
+    press(real, "Generate and listen")
+    expect(dialog(real)).to_contain_text("can't be shown. ElevenLabs couldn't be reached")
+    press(real, "Generate 6 characters")
+    real.get_by_text("You have 3 credits remaining").wait_for()
+    expect(real.get_by_role("button", name="Generate and listen")).to_be_enabled()
+    voice.tell(left=3)
+    press(real, "Generate and listen")
+    expect(dialog(real)).to_contain_text("You have 3 characters left. That may not be enough.")
+    for text in (real.content(), real.url):
+        assert voice.KEY not in text
+
+
+def test_typing_is_saved_while_a_line_is_generated(real, file):
+    item(real, "Line at 0:02.5").click()
+    real.get_by_label("Words to say").fill("Alpha.")
+    is_saved(real)
+    waiting = []
+    real.route("**/speak", lambda route: waiting.append(route))
+    press(real, "Generate and listen")
+    press(real, "Generate 6 characters")
+    expect(real.get_by_role("button", name="Generating")).to_be_disabled()
+    real.get_by_label("Words to say").fill("Alpha is it.")
+    is_saved(real)
+    assert read(file) == {"narration": {"a": "Alpha is it."}}
+    waiting[0].continue_()
+    expect(real.get_by_role("button", name="Generate and listen")).to_be_enabled()
+    assert real.evaluate("played") == []  # those aren't the words any more
+
+
+def test_says_what_the_video_does_and_when_to_record_again(real, file):
+    item(real, "Line at 0:11.0").click()
+    real.get_by_label("Words to say").fill("Gamma.")
+    real.get_by_text("of the pause it leaves are taken out").wait_for()
+    expect(real.locator(".timeline .pause")).to_have_count(1)
+    real.get_by_label("Words to say").fill(LONG)
+    real.get_by_text("The slide stays for").wait_for()
+    item(real, "Line at 0:09.0").click()
+    real.get_by_label("Words to say").fill(LONG)
+    real.get_by_text("It would be better to record this again").wait_for()
+    expect(real.locator(".timeline .hold")).to_have_count(2)
+
+
+def test_a_dry_run_has_nothing_to_listen_to_or_pay_for(page, voice):
+    item(page, "Line at 0:02.5").click()
+    page.get_by_label("Words to say").fill("Alpha.")
+    is_saved(page)
+    page.get_by_text("A dry run has no sound and never spends credits").wait_for()
+    assert page.get_by_role("button", name=re.compile("[Ll]isten")).count() == 0
+    press(page, "Render")
+    page.get_by_role("progressbar").wait_for()
+    assert dialog(page).count() == 0 and voice.said == []
+
+
+def test_plays_a_held_picture_while_the_line_goes_on(real, file):
+    file.write_text(json.dumps({"narration": {"b": LONG}}))
+    expect(real.locator(".timeline .hold")).to_have_count(1)
+    real.evaluate("""() => { window.seen = []; const watch = () => {
+        const text = document.querySelector('.transport').innerText;
+        seen.push([performance.now(), +document.querySelector('.ruler')
+            .getAttribute('aria-valuenow'), text.includes('held here'),
+            document.querySelector('.playback video').currentTime]);
+        requestAnimationFrame(watch); }; watch(); }""")
+    go(real, 10.3)
+    press(real, "Play")
+    real.wait_for_function("() => seen.at(-1)[1] > 11.4", timeout=20_000)
+    press(real, "Pause")
+    held = [x for x in real.evaluate("seen") if x[2]]
+    assert (held[-1][0] - held[0][0]) / 1000 == pytest.approx(2.1, abs=0.3)
+    assert len({x[3] for x in held[3:]}) == 1  # the same frame all along
+    assert not [x for x in real.evaluate("played") if x.endswith("/1")]  # not the old words
+
+
+def test_lines_that_share_a_file_are_all_heard(context, url, file, keep, voice):
+    """The same words between the same words are only generated once."""
+    texts = [("a", 2.5), ("b", 4.5), ("c", 6.5), ("d", 8.5)]
+    keep(dry_run=False, voice=VOICE, slides=[], zooms=[], marks=[],
+         lines=[Line(key, "As it was.", ZERO + at, 1.5) for key, at in texts])
+    voice.tell(seconds={"Go on.": 1.5})
+    file.write_text(json.dumps({"narration": {key: "Go on." for key, _ in texts}}))
+    subprocess.run([sys.executable, "-m", "showrunner.cli", "render", "shown", "--generate", "99"],
+                   check=True)
+    page = context.new_page()
+    page.add_init_script("""
+        window.made = [];
+        window.Audio = class extends Audio {
+            constructor(url) { super(url); made.push(this); } };""")
+    open_editor(page, url, "real")
+    b, c = page.evaluate("""async () => (await (await fetch('/edit/shown/real/state')).json())
+                            .plan.sounds.slice(1, 3)""")
+    assert b["url"] == c["url"]
+    go(page, b["start"] + 0.1)
+    press(page, "Play")
+    page.wait_for_function("""end => made.some(x => !x.paused && x.currentTime > 0.5)
+        && +document.querySelector('.ruler').getAttribute('aria-valuenow') < end""",
+                           arg=b["end"], timeout=5_000)
 
 
 def test_says_that_spotlights_and_steps_are_not_in_the_preview(context, url, keep):
@@ -262,6 +427,11 @@ def test_says_that_spotlights_and_steps_are_not_in_the_preview(context, url, kee
     page = context.new_page()
     open_editor(page, url)
     page.get_by_text("2 spotlights and a set of steps aren't in the preview").wait_for()
+    keep(callouts=[Callout("One", 700, 400, 300, 200, *at)],
+         spotlights=[Spotlight(700, 400, 300, 200, *at)],
+         steps=[Steps([Element(0, 0, 10, 10)] * 2, *at)])
+    page.reload()
+    page.get_by_text("A callout, a spotlight, and a set of steps aren't in the preview").wait_for()
 
 
 # ---- Undo, and a file that others change
@@ -396,6 +566,18 @@ def difference(a, b):
     return max(high for _, high in small.getextrema())
 
 
+def full_size(context, url, kind):
+    """The editor with its picture in the size of the video."""
+    page = context.new_page()
+    page.set_viewport_size({"width": 2400, "height": 1500})
+    open_editor(page, url, kind)
+    page.add_style_tag(content="""
+        .viewer > div { position: fixed; z-index: 9; inset: 0 auto auto 0; width: 1920px !important;
+                        height: 1080px !important; }
+        .viewer > div > div { transform: none !important; }""")
+    return page
+
+
 def test_the_video_is_what_the_preview_showed(context, url, file, keep):
     """Every kind of change at once, at moments where each of them shows."""
     keep()
@@ -410,13 +592,7 @@ def test_the_video_is_what_the_preview_showed(context, url, file, keep):
         "cuts": [{"from": 6.0, "to": 7.5}]}))
     subprocess.run([sys.executable, "-m", "showrunner.cli", "render", "shown", "--dry-run"],
                    check=True)
-    page = context.new_page()
-    page.set_viewport_size({"width": 2400, "height": 1500})
-    open_editor(page, url)
-    page.add_style_tag(content="""
-        .viewer > div { position: fixed; z-index: 9; inset: 0 auto auto 0; width: 1920px !important;
-                        height: 1080px !important; }
-        .viewer > div > div { transform: none !important; }""")
+    page = full_size(context, url, "dry")
     # by when it is in the recording: title, its fade, caption, zooming, zoomed in with the ring,
     # either side of the cut, zooming out after it, no caption and a pulse, the added zoom, slide
     moments = [0.2, 2.4, 3.5, 4.3, 5.2, 5.95, 7.55, 8.3, 9.6, 10.2, 10.8, 11.1, 12.5, 13.9]
@@ -480,6 +656,66 @@ def test_slides_with_images_and_diagrams(context, url, file, keep, pictured):
     assert min(wrong.values()) > 30, wrong
 
 
+@pytest.fixture(scope="session")
+def pausing(raw, tmp_path_factory):
+    """`raw`, but its picture stands still from 3.4 to 4.95 s in the video, and from 10 s on."""
+    path = tmp_path_factory.mktemp("pausing") / "raw.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(raw), "-vf",
+                    f"select='not(between(t,{ZERO + 3.4},{ZERO + 4.95})"
+                    f"+between(t,{ZERO + 10},14.9))',fps=30", "-c:v", "libx264", "-preset",
+                    "ultrafast", "-crf", "18", str(path)],
+                   check=True)
+    return path
+
+
+def test_the_video_is_what_the_preview_showed_with_shorter_and_longer_lines(
+        context, url, file, keep, voice, pausing, tmp_path):
+    copy = tmp_path / "pausing.mp4"
+    copy.write_bytes(pausing.read_bytes())
+    keep(dry_run=False, voice=VOICE, raw=copy)
+    words = {"a": "Alpha.", "b": "Beta goes on for longer", "c": "Gamma is longer as well"}
+    voice.tell(seconds=dict(zip(words.values(), (0.9, 4.0, 4.5))))
+    file.write_text(json.dumps({"narration": words, "cuts": [{"from": 6.0, "to": 7.5}]}))
+    subprocess.run([sys.executable, "-m", "showrunner.cli", "render", "shown", "--generate", "99"],
+                   check=True)
+    page = full_size(context, url, "real")
+    page.wait_for_function("""async () => !(await (await fetch('/edit/shown/real/state')).json())
+                           .working""")
+    page.wait_for_timeout(1000)  # until the page has asked too
+    plan = page.evaluate("async () => (await (await fetch('/edit/shown/real/state')).json()).plan")
+    on_page, on_slide = plan["holds"]
+    assert 10 < on_page["at"] < 11 < on_slide["at"] and len(plan["keep"]) > 4
+
+    def in_video(at):
+        part = next(x for x in plan["keep"] if at < x["to"])
+        return part["at"] + max(0, at - part["from"])
+
+    # by when it is in the recording: title, short line, zooming after its pause, either side of
+    # the cut, zooming out, the long line, its held picture, the slide and that held
+    shown, numbers = {}, {}
+    for at in (0.2, 3.1, 4.5, 5.95, 7.55, 8.3, 9.7, on_page, 11.1, on_slide):
+        is_held = isinstance(at, dict)
+        moment = at["at"] - 1 / FPS if is_held else round(at * FPS) / FPS
+        go(page, moment + 0.5 / FPS)
+        n = round(in_video(moment) * FPS)
+        if is_held:
+            page.get_by_role("slider", name="Moment").press("Shift+ArrowRight")
+            page.get_by_text("The picture is held here").wait_for(state="attached")
+            n += 30
+        page.wait_for_timeout(200)
+        ready(page)
+        numbers[n], shown[n] = moment, picture(page)
+    other = context.new_page()
+    other.set_viewport_size({"width": 1920, "height": 1080})
+    made = frames(other, url + "video/shown/real", numbers)
+    assert other.evaluate("document.querySelector('video').duration") == pytest.approx(
+        plan["duration"] + 0.4, abs=0.05)  # this footage goes on for that long after the end
+    far = {at: difference(shown[n], made[n]) for n, at in numbers.items()}
+    wrong = {(a, b): difference(shown[a], made[b]) for a in numbers for b in numbers if a != b}
+    assert max(far.values()) < 30, far
+    assert min(wrong.values()) > 30, wrong
+
+
 # ---- Keyboard, colours and sizes
 
 def test_with_the_keyboard_alone(page, file):
@@ -505,7 +741,7 @@ def test_with_the_keyboard_alone(page, file):
 def test_fits_any_width_in_light_and_dark(page, width, scheme):
     page.emulate_media(color_scheme=scheme)
     page.set_viewport_size({"width": width, "height": 844})
-    for name in ("Slide at 0:11.0", "Zoom at 0:04.0", "Quiet wait"):
+    for name in ("Line at 0:02.5", "Slide at 0:11.0", "Zoom at 0:04.0", "Quiet wait"):
         item(page, name).first.click()
         assert page.evaluate("document.documentElement.scrollWidth") <= width
         picture = page.get_by_test_id("picture").bounding_box()

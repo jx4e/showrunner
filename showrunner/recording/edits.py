@@ -45,7 +45,7 @@ from ..video.clock import FPS, FRAME, Clock, whole_frames
 from ..video.marks import Spotlight
 from ..video.overlays import FADE, Slide
 from ..video.render import HEIGHT, WIDTH, View, Zoom, between
-from .pacing import pace
+from .pacing import Finder, pace
 from .reword import Row, Voices, spoken_again
 from .saved import Recording
 
@@ -101,6 +101,7 @@ class Edited:
     narration: dict[str, str] = field(default_factory=dict)  # the new wording, by key
     shortened: list[tuple[float, float]] = field(default_factory=list)  # on the capture clock
     warnings: list[str] = field(default_factory=list)  # edits that were made, but may look wrong
+    held: dict[str, tuple[float, float]] = field(default_factory=dict)  # by line: see `Paced`
     # why each was skipped, and where it is in the file, such as ("zooms", "a/zoom1")
     reasons: list[tuple[str, tuple]] = field(default_factory=list)
 
@@ -445,10 +446,12 @@ def to_speak(recording: Recording, edits: Edits) -> list[Row]:
     return [x for x in rows if x[0] in heard]
 
 
-def apply(recording: Recording, edits: Edits, voices: Voices | None = None) -> Edited:
+def apply(recording: Recording, edits: Edits, voices: Voices | None = None,
+          find: Finder | None = None) -> Edited:
     """Make the edits to a copy of `recording`. Skipped ones leave things as recorded.
 
     `voices` has the audio and length of each line to speak again. Without it, lines keep theirs.
+    `find`: see `pace`.
     """
     spans, parts = sections(recording), _find_parts(recording)
     skipped, reasons = [], []
@@ -551,9 +554,10 @@ def apply(recording: Recording, edits: Edits, voices: Voices | None = None) -> E
         for kind in (Callout, Spotlight, Steps))
     result = replace(recording, lines=list(lines.values()), slides=slides, zooms=zooms,
                      callouts=callouts, spotlights=spotlights, steps=steps)
-    paced = pace(result, voices or {}, clock)
+    paced = pace(result, voices or {}, clock, find)
     return Edited(replace(result, lines=paced.lines), everything, skipped, sorted(cuts),
-                  paced.clock, narration, paced.shortened, paced.warnings, reasons)
+                  paced.clock, narration, paced.shortened, paced.warnings, paced.held,
+                  reasons)
 
 
 def warn(result: Edited, edits: Edits) -> None:

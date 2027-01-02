@@ -315,11 +315,11 @@ def cmd_selftest(args) -> int:
 
 
 def cmd_credits(args) -> int:
-    from elevenlabs import ElevenLabs
-
-    s = ElevenLabs().user.subscription.get()  # key from ~/.showrunner/.env via voiceover
-    print(f"{s.character_limit - s.character_count} characters left "
-          f"(of {s.character_limit}; the counter can lag)")
+    try:
+        left, limit = voiceover.credits_left()
+    except Exception as e:
+        raise reword.VoiceFailed(f"can't read your balance: {voiceover.why_failed(e)}") from None
+    print(f"{left} characters left (of {limit}; the counter can lag)")
     return 0
 
 

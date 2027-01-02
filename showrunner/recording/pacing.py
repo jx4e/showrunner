@@ -15,6 +15,7 @@ A slide that the line is spoken over is drawn again, so it only gets shorter or 
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 from ..video.clock import FPS, FRAME, Clock
 from ..video.marks import SPOTLIGHT_FADE
@@ -32,6 +33,8 @@ LONG_HOLD = 3.0
 SHORT_HOLD = 0.5  # the same, if something was moving and stops dead
 
 Span = tuple[float, float]
+# As find_movement, which decodes that part of the video and can take seconds.
+Finder = Callable[[Path, float, float], list[Span]]
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,9 @@ class Paced:
     clock: Clock
     shortened: list[Span] = field(default_factory=list)  # pauses taken out, on the capture clock
     warnings: list[str] = field(default_factory=list)
+    # By line, when the picture is held for it and for how long. That can be after the next line,
+    # if that one is cut out, so the time alone doesn't tell whose it is.
+    held: dict[str, tuple[float, float]] = field(default_factory=dict)
 
 
 def _without(spans: Sequence[Span], holes: Sequence[Span]) -> list[Span]:
@@ -88,7 +94,7 @@ def _down(frames: float) -> int:
 
 
 def _shorten(recording: Recording, line: Line, seconds: float, ends: float,
-             clock: Clock) -> list[Span]:
+             clock: Clock, find: Finder) -> list[Span]:
     """The parts to take out of the pause after `line`, now that it only lasts for `seconds`."""
     quiet = (line.start + seconds, min(line.start + line.duration, ends))
     if quiet[1] - quiet[0] < EDGE:
@@ -104,14 +110,14 @@ def _shorten(recording: Recording, line: Line, seconds: float, ends: float,
                  *((x.start + at, min(x.end, x.start + at + READ)) for at in x.steps
                    if at is not None and x.start + at < x.end)]
     # from the line's start, as it takes a moment to tell a blinking text cursor from an action
-    movement = find_movement(recording.raw, line.start, ends)
+    movement = find(recording.raw, line.start, ends)
     found = [(_frames(recording, a, _up), _frames(recording, b, _down))
              for a, b in _still(recording, quiet, movement, keep, clock)]
     return [(a, b) for a, b in found if b - a > EDGE]
 
 
 def _hold(recording: Recording, line: Line, seconds: float, ends: float,
-          clock: Clock) -> tuple[float, float, bool] | None:
+          clock: Clock, find: Finder) -> tuple[float, float, bool] | None:
     """The moment to hold at and for how long, and whether that stops a movement. None if the
     quiet time after the line is enough."""
     spoken_until = line.start + line.duration
@@ -120,7 +126,7 @@ def _hold(recording: Recording, line: Line, seconds: float, ends: float,
     if extra < FRAME / 2:
         return None
     window = (line.start + EDGE, ends - EDGE)
-    movement = find_movement(recording.raw, line.start, ends)
+    movement = find(recording.raw, line.start, ends)
     for moving, allowed in ((movement, True), ([], False)):  # or at least not in a glide
         for a, b in reversed(_still(recording, window, moving, [], clock)):
             at = _frames(recording, b, _down)
@@ -130,10 +136,12 @@ def _hold(recording: Recording, line: Line, seconds: float, ends: float,
     return _frames(recording, left[-1][1], _down), _up(extra * FPS) / FPS, True
 
 
-def pace(recording: Recording, voices: Voices, clock: Clock) -> Paced:
+def pace(recording: Recording, voices: Voices, clock: Clock, find: Finder | None = None) -> Paced:
     """Give lines the audio and length in `voices`. `recording` has the edits but not the cuts,
-    which are in `clock`, and a line that is cut out stays as it was."""
-    lines, shortened, holds, warnings = [], [], [], []
+    which are in `clock`, and a line that is cut out stays as it was. The app has a `find` of its
+    own, as it can't wait for the video to be decoded."""
+    find = find or find_movement
+    lines, shortened, warnings, held = [], [], [], {}
     slides = [x for x in recording.slides if clock.span(x.start, x.end)]
     spoken = [x for x in recording.lines if clock.span(x.start, x.start + x.duration)]
     for line in recording.lines:
@@ -147,10 +155,10 @@ def pace(recording: Recording, voices: Voices, clock: Clock) -> Paced:
                        *(t for x in slides for t in (x.start, x.end)), recording.end]
         ends = min((t for t in next_things if t > spoken_until - FRAME / 2), default=spoken_until)
         if seconds < line.duration:
-            shortened += _shorten(recording, line, seconds, ends, clock)
-        elif found := _hold(recording, line, seconds, ends, clock):
+            shortened += _shorten(recording, line, seconds, ends, clock, find)
+        elif found := _hold(recording, line, seconds, ends, clock, find):
             at, extra, moving = found
-            holds.append((at, extra))
+            held[line.key] = at, extra
             on_slide = any(a <= at <= b for a, b in map(_under, recording.slides))
             if not on_slide and extra > (SHORT_HOLD if moving else LONG_HOLD):
                 warnings.append(
@@ -159,5 +167,6 @@ def pace(recording: Recording, voices: Voices, clock: Clock) -> Paced:
                     + ("Something is moving there, so that" if moving else "That")
                     + " may look frozen. Use fewer words, or put these in the demo script and "
                     "record again")
-    return Paced(lines, Clock(tuple(sorted([*clock.cuts, *shortened])), tuple(sorted(holds))),
-                 sorted(shortened), warnings)
+    return Paced(lines, Clock(tuple(sorted([*clock.cuts, *shortened])),
+                              tuple(sorted(held.values()))),
+                 sorted(shortened), warnings, held)

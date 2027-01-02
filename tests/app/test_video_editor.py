@@ -321,7 +321,7 @@ def test_nothing_outside_the_folders_is_read_or_written(url, keep, home, tmp_pat
         assert ask(url + path)[0] == 404
 
 
-@pytest.mark.parametrize("what", ["change", "undo", "redo", "reset", "render", "cancel"])
+@pytest.mark.parametrize("what", ["change", "undo", "redo", "reset", "render", "cancel", "speak"])
 def test_other_websites_cannot_edit(url, keep, file, what):
     keep()
     body = {"changes": [[["captions", "a"], "x"]], "version": "none"}
@@ -330,7 +330,9 @@ def test_other_websites_cannot_edit(url, keep, file, what):
         assert ask(f"{url}edit/shown/dry/state", **headers)[0] == 403
         assert ask(f"{url}edit/shown/dry/raw", **headers)[0] == 403
     assert not file.exists()
-    assert ask(url + "steps", {}, Origin="https://evil.example")[0] == 403
+    for path in ("steps", "credits"):
+        assert ask(url + path, {}, Origin="https://evil.example")[0] == 403
+    assert ask(url + "voice/x.mp3", Origin="https://evil.example")[0] == 403
 
 
 def test_a_name_with_spaces(url, keep):
@@ -344,30 +346,28 @@ def test_opens_and_counts_spotlights_and_steps(url, keep, file):
     at, box = (ZERO + 5, ZERO + 7), (700, 400, 300, 200)
     keep(spotlights=[Spotlight(*box, *at), Spotlight(*box, ZERO + 9.2, ZERO + 10)],
          steps=[Steps([Element(*box), Element(0, 0, 10, 10)], *at)])
-    assert state(url)["unseen"] == {"callouts": 0, "spotlights": 2, "steps": 1, "narration": []}
+    assert state(url)["unseen"] == {"callouts": 0, "spotlights": 2, "steps": 1}
     file.write_text(json.dumps({"spotlights": {"a/spotlight1": {"remove": True}},
                                 "steps": {"a/steps1": {"remove": True}}}))
     now = state(url)
-    assert now["unseen"] == {"callouts": 0, "spotlights": 1, "steps": 0, "narration": []}
+    assert now["unseen"] == {"callouts": 0, "spotlights": 1, "steps": 0}
     assert now["skipped"] == [] and now["problem"] == ""
 
 
-def test_says_what_the_preview_leaves_out(url, keep, file):
-    """New wording and callouts are in the video, but the page can't show or change them yet."""
+def test_says_how_many_callouts_the_preview_leaves_out(url, keep, file):
+    """They are in the video, but the page can't show or change them yet."""
     callouts = [Callout("One", 700, 400, 300, 200, ZERO + 5, ZERO + 7),
                 Callout("Two", 700, 400, 300, 200, ZERO + 9.2, ZERO + 10)]
     keep(callouts=callouts)
-    assert state(url)["unseen"] == {"callouts": 2, "spotlights": 0, "steps": 0,
-                                    "narration": []}
-    before = state(url)["plan"]
+    assert state(url)["unseen"] == {"callouts": 2, "spotlights": 0, "steps": 0}
     file.write_text(json.dumps({"narration": {"a": "Other words.", "gone": "Hi."},
                                 "callouts": {"a/callout1": {"remove": True}}}))
     now = state(url)
-    assert now["unseen"] == {"callouts": 1, "spotlights": 0, "steps": 0, "narration": ["a"]}
+    assert now["unseen"] == {"callouts": 1, "spotlights": 0, "steps": 0}
     assert [x["what"] for x in now["skipped"]] == [
         "narration 'gone': there is no narration line 'gone'"]
     assert now["lines"][0]["text"] == now["lines"][0]["caption"] == "Other words."
-    assert now["plan"]["keep"] == before["keep"] and len(now["zooms"]) == 2
+    assert len(now["zooms"]) == 2
     code, _ = make(url, [["captions", "b"], "Second."])
     assert code == 200 and json.loads(file.read_text())["narration"]["a"] == "Other words."
 

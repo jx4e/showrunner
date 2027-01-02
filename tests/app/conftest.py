@@ -1,11 +1,12 @@
 """A demo with a kept recording, made without a browser."""
+import json
 import subprocess
 
 import pytest
 from PIL import Image
 
 from showrunner import paths
-from showrunner.recording import saved
+from showrunner.recording import saved, voiceover
 from showrunner.recording.saved import Line, Recording
 from showrunner.video.marks import Mark
 from showrunner.video.overlays import FADE, Slide
@@ -32,8 +33,37 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("SHOWRUNNER_HOME", str(tmp_path / "home"))
     for name, folder in (("DEMOS_DIR", "demos"), ("MEDIA_DIR", "media"), ("THEMES_DIR", "themes")):
         monkeypatch.setattr(paths, name, tmp_path / "home" / folder)
+    monkeypatch.setattr(voiceover, "CACHE_DIR", tmp_path / "home" / "media" / "voiceovers")
     paths.DEMOS_DIR.mkdir(parents=True)
     return tmp_path / "home"
+
+
+class Voice:
+    """What tests/fake_voice does, here and in the process of a render."""
+    KEY = "sk-secret-of-the-test"
+
+    def __init__(self, folder):
+        self.folder = folder
+        (folder / "log").touch()
+        self.tell()
+
+    def tell(self, left=9_000, seconds={}, fails={}):
+        """`seconds` and `fails` are by text, and the balance is "(credits)"."""
+        (self.folder / "told").write_text(json.dumps(
+            {"left": left, "seconds": seconds, "fails": fails}))
+
+    @property
+    def said(self):
+        """Everything ElevenLabs was asked for, in order."""
+        return [json.loads(x) for x in (self.folder / "log").read_text().splitlines()]
+
+
+@pytest.fixture
+def voice(tmp_path, monkeypatch):
+    (tmp_path / "voice").mkdir()
+    monkeypatch.setenv("FAKE_VOICE", str(tmp_path / "voice"))
+    monkeypatch.setenv("ELEVENLABS_API_KEY", Voice.KEY)
+    return Voice(tmp_path / "voice")
 
 
 @pytest.fixture

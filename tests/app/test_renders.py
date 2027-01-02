@@ -139,19 +139,13 @@ def test_failures_are_in_plain_words_and_keep_the_old_video(keep, started):
     (PermissionError(13, "Permission denied", "/x"), "Can't use /x: Permission denied."),
     (ZeroDivisionError("oops"), "ZeroDivisionError: oops")])
 def test_explains_errors(error, words):
-    assert words in renders.explain(error, "shown")
+    assert words in renders.explain(error)
 
 
-def test_new_wording_is_used_if_it_is_cached_and_never_paid_for(keep, started, tmp_path,
-                                                                monkeypatch):
+def test_new_wording_is_used_if_it_is_cached_and_not_paid_for_unasked(keep, started, voice):
     out_dir = keep(dry_run=False, voice=("test-voice", "test-model"))
     mp4 = out_dir / "shown.mp4"
     mp4.write_bytes(b"old")
-    (tmp_path / "fake").mkdir()
-    called = tmp_path / "called"
-    (tmp_path / "fake" / "elevenlabs.py").write_text(f"open({str(called)!r}, 'w')")
-    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "fake"))
-    monkeypatch.setenv("ELEVENLABS_API_KEY", "test-key")
     text = b'{"narration": {"a": "Other words."}}'
 
     def finished():
@@ -161,8 +155,8 @@ def test_new_wording_is_used_if_it_is_cached_and_never_paid_for(keep, started, t
         render.wait(), wait_for(lambda: not render.running)
         return render
 
-    assert "hasn't been generated yet" in (error := finished().error)
-    assert "`showrunner render shown`" in error and mp4.read_bytes() == b"old"
+    assert "more ElevenLabs characters than you agreed to" in finished().error
+    assert mp4.read_bytes() == b"old"
     recording = saved.load(out_dir / "recording")
     changes = edits.Edits(paths.DEMOS_DIR, narration={"a": "Other words."})
     for row in edits.to_speak(recording, changes):
@@ -171,7 +165,7 @@ def test_new_wording_is_used_if_it_is_cached_and_never_paid_for(keep, started, t
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(recording.lines[0].audio.read_bytes())
     assert finished().error == "" and mp4.read_bytes() != b"old"
-    assert not called.exists()
+    assert not voice.said
 
 
 def test_two_of_the_same_video_cannot_clash(keep, started, capsys, site_url):

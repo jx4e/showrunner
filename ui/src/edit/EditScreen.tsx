@@ -11,6 +11,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { editLink, link } from '../route';
 import type { Kind } from '../videos/demos';
+import { Agreement } from './Agreement';
 import { Controls } from './controls';
 import './edit.css';
 import { type EditSession, findSession } from './session';
@@ -42,7 +43,7 @@ function RenderStatus({ session, state }: { session: EditSession; state: EditSta
 const count = (n: number, one: string, several: string) => (n === 0 ? '' : n === 1 ? `a ${one}` : `${n} ${several}`);
 
 function unseenTitle(unseen: string[]) {
-  const all = unseen.join(' and ');
+  const all = new Intl.ListFormat('en').format(unseen);
   const verb = unseen.length === 1 && all.startsWith('a ') ? "isn't" : "aren't";
   return `${sentence(all).replace(/\.$/, '')} ${verb} in the preview`;
 }
@@ -52,10 +53,12 @@ function Notes({ session, state }: { session: EditSession; state: EditState }) {
   const { callouts, spotlights, steps } = state.unseen;
   const unseen = [count(callouts, 'callout', 'callouts'), count(spotlights, 'spotlight', 'spotlights'),
     count(steps, 'set of steps', 'sets of steps')].filter(Boolean);
+  const silent = state.lines.filter((x) => x.characters && !x.sound).map((x) => x.key);
   return <>
     {state.theme.problem && <Banner status="warning" title="The theme can't be shown" description={`${sentence(state.theme.problem)} This preview has the built-in look.`} />}
-    {state.unseen.narration.length > 0 && <Banner status="info" title="The preview has the old narration"
-      description={`The edits file has new words for ${state.unseen.narration.join(', ')}. The preview plays what was recorded, with its timing. Render uses the new words.`} />}
+    {state.speech.problem ? <Banner status="warning" title="The new narration can't be generated" description={sentence(state.speech.problem)} />
+      : silent.length > 0 && <Banner status="info" title="New narration isn't generated yet"
+        description={`The preview is silent for ${silent.join(', ')}, and the length is an estimate. Render asks you before it spends any credits.`} />}
     {unseen.length > 0 && <Banner status="info" title={unseenTitle(unseen)}
       description="Callouts, spotlights and steps can't be shown or changed here yet. Render includes them." />}
     {state.skipped.map(({ what, at }) => <Banner key={what} status="warning" title="This change doesn't fit this recording, so it is left out"
@@ -83,7 +86,7 @@ function Editor({ session, state }: { session: EditSession; state: EditState }) 
       <div className="buttons">
         <Button size="sm" label="Undo" isDisabled={!state.undo && !session.refused} onClick={() => void session.undo()} />
         <Button size="sm" label="Redo" isDisabled={!state.redo || session.stuck} onClick={() => void session.redo()} />
-        <Button size="sm" variant="primary" label="Render" isDisabled={running || !!state.problem} onClick={() => void session.render()} />
+        <Button size="sm" variant="primary" label="Render" isDisabled={running || !!state.problem || session.speaking !== ''} onClick={() => void session.render()} />
       </div>
       <RenderStatus session={session} state={state} />
       {bad && <Banner status="error" title={conflict ? 'Your change isn\'t saved yet' : sentence(status.bad ? status.text : session.problem)}
@@ -97,6 +100,7 @@ function Editor({ session, state }: { session: EditSession; state: EditState }) 
         <div><Button size="sm" label="Back to the original recording" isDisabled={!state.edited || running} onClick={() => setAsking(true)} /></div>
         <Text as="p" size="sm" color="secondary">Changes are kept in <span className="path">{state.path}</span></Text>
       </footer>
+      {session.asking && <Agreement session={session} asking={session.asking} />}
       <AlertDialog isOpen={asking} onOpenChange={setAsking} title="Go back to the original recording?"
         description={`This removes every change to ${name}'s video, for dry and real runs alike. You can undo it while the app is running.`}
         actionLabel="Remove my changes" actionVariant="destructive" onAction={() => { setAsking(false); void session.reset(); }} />

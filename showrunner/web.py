@@ -71,6 +71,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         # without this another site could embed a video or picture and learn its size and length
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        # nor show this page in a frame, where a click meant for that site could spend credits
+        self.send_header("Content-Security-Policy", "frame-ancestors 'self'")
         super().end_headers()
 
     def _allowed(self) -> bool:
