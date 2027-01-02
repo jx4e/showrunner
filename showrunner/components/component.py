@@ -32,6 +32,16 @@ class Component:
 
     def check(self, given: dict) -> dict:
         """`given` as the plain data that a kept recording can hold, if it fits the settings."""
+        checked = self.check_some(given)
+        missing = [name for name, setting in self.settings.items()
+                   if "default" not in setting and name not in given]
+        if missing:
+            raise ComponentError(f"{self.name!r} slide needs {', '.join(missing)}; "
+                                 f"its settings are: {', '.join(self.settings)}")
+        return checked
+
+    def check_some(self, given: dict) -> dict:
+        """`check`, for changes to a slide: these can leave out a required setting."""
         valid = ", ".join(self.settings)
         checked = {}
         for name, value in given.items():
@@ -49,11 +59,6 @@ class Component:
                 raise ComponentError(f"{self.name!r} slide: {name} must be {kind}{inside}, "
                                      f"got {value!r}")
             checked[name] = plain
-        missing = [name for name, setting in self.settings.items()
-                   if "default" not in setting and name not in given]
-        if missing:
-            raise ComponentError(f"{self.name!r} slide needs {', '.join(missing)}; "
-                                 f"its settings are: {valid}")
         return checked
 
     def fill(self, page: Page, given: dict) -> str:

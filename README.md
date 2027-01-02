@@ -54,6 +54,7 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
 | `.env` | ElevenLabs key and voice ID |
 | `auth/<profile>.json` | saved signed-in browser sessions (mode 0600) |
 | `demos/<name>.py` | demo scripts |
+| `demos/<name>.edits.json` | your [edits](#edits) to that demo's videos, if you made any |
 | `themes/<name>/theme.css` | themes, with their fonts and images beside them |
 | `env-checks/<repo>.md` | the skill's environment safety notes for each app |
 | `media/demos/<name>/` | videos (`<name>.mp4`, dry runs `<name>.dry.mp4`; `error.txt`/`error.png` on failure) |
@@ -76,6 +77,7 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
   - `--dry-run` rebuilds the dry run's video.
   - `--theme` tries another look on the title cards and captions. Without it, the theme it was recorded with is used, including any edits you've made to it since.
   - The highlight ring and click pulse are part of the footage. If the theme changes their color, `render` warns you that you need to record again to see it.
+- `timeline <name-or-path> [--dry-run]`: lists the narration lines, slides and zooms in the last recording, with their times and what your edits call them. See [Edits](#edits).
 - `app [--no-open] [--port N]`: opens a page in your browser to browse and play your videos, and see why the last run of one failed. New recordings show up by themselves. Runs until you press Ctrl-C, and only on this machine.
 - `theme new <name>`: creates a theme for you to edit.
 - `theme edit [name] [--no-open] [--port N]`: opens the live editor, until you press Ctrl-C. With `--png`, saves a picture of its preview instead and exits.
@@ -93,6 +95,44 @@ A demo defines:
 Inside `run`, `demo.zoom(locator)` and `demo.zoom_out()` move the camera, and `demo.title("Heading", "Subtitle")` shows a full-screen card. The card is one kind of slide: `demo.slide("title", heading="Heading", subtitle="Subtitle")` does the same. Both take `seconds=` (2.5 unless set), or `key=` to speak a narration line over the slide.
 
 See [`showrunner/skill/example_demo.py`](showrunner/skill/example_demo.py), and [`showrunner/skill/SKILL.md`](showrunner/skill/SKILL.md) for the full rules.
+
+## Edits
+
+You can change a slide's text, a caption's wording or a zoom without touching the demo script or recording again. Write the changes in `~/.showrunner/demos/<name>.edits.json`, beside the script, then run `showrunner render <name>` (with `--dry-run` for the dry run's video). Both `render` and `record` apply the file, to dry and real videos alike. The kept recording isn't changed, so deleting an edit undoes it.
+
+`showrunner timeline <name>` prints what there is to edit. Lines are timed from the start of the video, and the slides and zooms under each from the start of their line:
+
+```
+   0.00  (start)
+         +0.00  (start)/slide1: title {"heading": "A tiny counter", "subtitle": "Click and count"}, 2.50 s
+   2.51  count: "Click the button to bump the counter.", 3.08 s
+         +0.01  count/zoom1: scale 2, x 480, y 270, seconds 0.7
+   5.85  name: "Then type a name into the form.", 2.69 s
+```
+
+An edits file can have any of these:
+
+```json
+{
+  "captions": {"count": "Press it, and the number goes up."},
+  "slides": {"(start)/slide1": {"component": "title", "settings": {"heading": "Counting clicks"}}},
+  "zooms": {"count/zoom1": {"offset": 1.5, "scale": 1.5}},
+  "add_zooms": [{"line": "name", "offset": 0.5, "scale": 2, "x": 300, "y": 200}]
+}
+```
+
+- **References.** `count/zoom2` is the second zoom after the line `count` starts and before the next line does. `(start)` is the time before the first line. A slide with a line spoken over it belongs to that line.
+- **`captions`** changes what is shown, not what is said. `""` shows none for that line.
+- **`slides`** changes only the settings you give. `component` is the kind of slide, as `timeline` shows it.
+- **`zooms`** takes any of these for each zoom, or only `"remove": true`:
+  - `line` and `offset`: when it starts, in seconds after that line does. Without `line` it stays with its own line, and without `offset` it starts as the line does.
+  - `seconds`: how long it takes to move.
+  - `scale`, `x` and `y`: `scale` 1 is the whole page and 2 is twice as large. `x` and `y` are the middle of the view on the 1920x1080 page.
+- **`add_zooms`** takes the same, and needs `line` and `scale`. `seconds` is 0.7 unless set. The camera stays there until the next zoom or slide, so add one with `"scale": 1` to go back out.
+
+Every slide returns the camera to the whole page. If a zoom starts while another is still moving, it takes over from where that one got to.
+
+Edits follow their narration line when you record again and its timing changes. If one no longer fits, because its line is gone or too short, or a slide covers the app at that moment, it is skipped with a warning and the video is still made. A mistake in the file, such as a misspelled field, stops the command before it does anything. An edit to `count/zoom1` applies to whatever is now the first zoom after `count`, so check `timeline` after changing the script.
 
 ## Themes
 
@@ -123,7 +163,7 @@ The ring and pulse only take their colors from the theme (`--accent`, or `--ring
 | `cli.py`, `paths.py` | the commands, and where files are kept |
 | `web.py` | the local web server that the app and the theme editor share |
 | `app/` | `showrunner app`: finds the videos, and makes thumbnails |
-| `recording/` | runs a demo in the browser, captures it and generates the narration |
+| `recording/` | runs a demo in the browser, captures it and generates the narration; also keeps the recording and applies edits to it |
 | `video/` | builds the mp4: zooms, title cards, captions, animations, audio; also the `check` script |
 | `components/` | the kinds of slide, a folder each |
 | `themes/` | theme loading and the live editor |

@@ -23,7 +23,7 @@ skips the voice, but it still drives the real local app and everything it's conn
 
 | Fact | Consequence |
 |---|---|
-| Invoke from any repo: `showrunner <record\|render\|app\|theme\|login\|snapshot\|check\|credits> ...` | If `showrunner` isn't found, ask the user to install it (`uv tool install` from the showrunner repo, then `showrunner setup`); never copy showrunner into the app repo |
+| Invoke from any repo: `showrunner <record\|render\|timeline\|app\|theme\|login\|snapshot\|check\|credits> ...` | If `showrunner` isn't found, ask the user to install it (`uv tool install` from the showrunner repo, then `showrunner setup`); never copy showrunner into the app repo |
 | Demo files: `~/.showrunner/demos/<name>.py`; `record <name>` finds them by bare name | Demo scripts never go inside the app repo |
 | Outputs: `~/.showrunner/media/demos/<name>/<name>.mp4`; dry runs `<name>.dry.mp4` | Previous outputs for that name are deleted at the start of each record |
 | On failure: **no mp4**; `error.txt` (traceback) + `error.png` (screenshot at the failure, when the browser got that far) in the output dir | Read both before changing anything |
@@ -114,6 +114,32 @@ unless the user asks for one: their default, if any, applies by itself. To make 
    record again: `showrunner render <name> --theme <theme>` (add `--dry-run` for the dry run's video)
    rebuilds the mp4 in place with new title cards and captions, free and without the app running.
    If it warns that the ring or click color is part of the footage, only a new `record` changes that.
+
+## Small changes to a finished video
+
+To reword a caption or a slide, or to change, add or remove a zoom, don't record again. Put the change in
+`~/.showrunner/demos/<name>.edits.json` and run `showrunner render <name>` (`--dry-run` for the dry
+run's video): free, and the app needn't be running.
+
+1. `showrunner timeline <name>` (same `--dry-run` rule) lists the lines, slides and zooms with the references to use.
+2. Write the file, with only the parts you need:
+
+```json
+{
+  "captions": {"select": "Pick some clients,"},
+  "slides": {"(start)/slide1": {"component": "title", "settings": {"heading": "Export in bulk"}}},
+  "zooms": {"select/zoom1": {"offset": 0.5, "scale": 1.5}, "export/zoom1": {"remove": true}},
+  "add_zooms": [{"line": "export", "offset": 1, "scale": 2, "x": 1700, "y": 120}]
+}
+```
+
+   `offset` is seconds from the start of `line`; `x`, `y` are the middle of the view on the 1920x1080
+   page. An added zoom stays until the next zoom or slide, so add one with `"scale": 1` to go back out.
+3. Render, and read any `skipped an edit` warning: that edit had nothing to act on. Then check the contact sheet.
+
+Captions only change what is shown; for different speech, edit NARRATION and record again. The file
+also applies to every later `record`, so when you change the script, remove edits it makes
+unnecessary and check the rest with `timeline`.
 
 ## Plan the story first
 
@@ -233,6 +259,8 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | Video much longer than intended | Narration over budget (2.6 words/s) or long pauses. Cut words first |
 | `no kept recording` / `has only a dry-run recording` / `different version of showrunner` from `render` | Nothing usable to rebuild from: follow the message (add or drop `--dry-run`), or `record` again. `render` can't pick up edits to the demo script either |
 | `no slide component ...` / `slide has no setting ...` / `slide needs ...` / `... must be text` | A `demo.slide` or `demo.title` call is wrong: the message names the valid choices |
+| `skipped an edit in ...` | The narration line, slide or zoom it names isn't in this recording, or the time is too late or under a slide. Run `showrunner timeline <name>` and fix or remove the edit |
+| `... .edits.json: ...` and nothing was made | A mistake in the edits file: the message names the entry and what is allowed |
 | `no theme ...` / `theme ... couldn't load` | Wrong theme name, or `theme.css` points at a font or image that isn't in its folder |
 | Long silence in the final | A slow step without narration over it; extend the line covering it |
 | Credits burned during iteration | Ran without `--dry-run` before the dry run looked right |

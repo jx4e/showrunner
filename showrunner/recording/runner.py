@@ -1,7 +1,7 @@
 """Load a demo script, record it headless, and mux the narration onto the capture.
 
 Order of work in `record`, chosen so the video never freezes and a failure never
-leaves a misleading mp4 behind:
+leaves a misleading mp4 behind (a mistake in the edits file stops it before any of this):
 
 1. delete the previous output of the variant being produced (<name>.mp4 or
    <name>.dry.mp4) plus error.txt and error.png; any failure after this writes error.txt;
@@ -9,8 +9,10 @@ leaves a misleading mp4 behind:
 3. resolve ALL narration audio (synthesize, or estimate in dry run) before the
    screencast starts - a blocking network call during capture freezes frames;
 4. launch Chromium, capture into out_dir/_work, run setup/run/check_all_spoken
-   (teardown always), then build out_dir/<name>[.dry].mp4 from the recording;
-5. keep the recording (see saved.py), replacing the last one only now that all went well.
+   (teardown always), then build out_dir/<name>[.dry].mp4 from the recording
+   with the edits applied;
+5. keep the recording, without the edits (see saved.py), replacing the last one only now
+   that all went well.
 """
 import importlib.util
 import os
@@ -31,7 +33,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from ..paths import AUTH_DIR
 from ..themes.theme import find_theme, read_colors
 from ..video.compose import compose
-from . import saved, voiceover
+from . import edits, saved, voiceover
 from .capture import LAUNCH_ARGS, ZOOM_SCALE, Capture
 from .demo import AuthExpired, Demo, DevServerDown, NarrationError, RemoteURLRefused
 
@@ -205,7 +207,8 @@ def _colors_in_footage(demo: Demo, colors: tuple[str, str], end: float) -> tuple
     return ring, pulse
 
 
-def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool) -> Path:
+def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool,
+            changes: edits.Edits) -> Path:
     cfg = module.DEMO
     base_url: str = cfg["base_url"]
     auth: str | None = cfg.get("auth")
@@ -259,7 +262,7 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool) -> Path
                            for key, text in module.NARRATION],
                     slides=demo.slides, zooms=demo.zooms, captions=cfg.get("captions", True),
                     theme=theme.name, colors=_colors_in_footage(demo, colors, end))
-                out = compose(browser, work, recording, theme,
+                out = compose(browser, work, edits.edited(recording, changes), theme,
                               out_dir / f"{name}{'.dry' if dry_run else ''}.mp4")
             except BaseException:
                 _call_quietly(browser.close, "closing the browser")
@@ -280,6 +283,7 @@ def record(demo_path: Path, out_dir: Path, dry_run: bool) -> Path:
     demo_path = Path(demo_path).resolve()
     out_dir = Path(out_dir).resolve()
     name = demo_path.stem
+    changes = edits.load(edits.file_for(demo_path))  # before anything is deleted
 
     saved = os.environ.get("SHOWRUNNER_DRY_RUN")
     os.environ["SHOWRUNNER_DRY_RUN"] = "1" if dry_run else "0"
@@ -295,7 +299,7 @@ def record(demo_path: Path, out_dir: Path, dry_run: bool) -> Path:
             cfg = module.DEMO
             _guard_url(cfg["base_url"], bool(cfg.get("allow_remote", False)))
             _check_reachable(cfg["base_url"])
-            return _record(module, name, out_dir, dry_run)
+            return _record(module, name, out_dir, dry_run, changes)
         except BaseException:
             (out_dir / "error.txt").write_text(traceback.format_exc())
             raise

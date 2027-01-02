@@ -5,13 +5,14 @@ from pathlib import Path
 
 from playwright.sync_api import Browser, sync_playwright
 
-from ..recording import saved
+from ..recording import edits, saved
 from ..recording.capture import LAUNCH_ARGS
 from ..themes.theme import find_theme, read_colors, same_color
 from .compose import compose
 
 
-def _load(out_dir: Path, name: str, dry_run: bool) -> saved.Recording:
+def load_kept(out_dir: Path, name: str, dry_run: bool) -> saved.Recording:
+    """The kind asked for. If there is only the other one, the error says so."""
     folder, other = (saved.folder_for(out_dir, dry) for dry in (dry_run, not dry_run))
     if not (folder / saved.DATA).exists() and (other / saved.DATA).exists():
         if dry_run:
@@ -33,17 +34,19 @@ def _warn_about_footage(browser: Browser, recorded: tuple[str, str],
               "the demo again to change it", file=sys.stderr)
 
 
-def rebuild(out_dir: Path, name: str, dry_run: bool, theme_name: str | None = None) -> Path:
-    """Build out_dir/<name>[.dry].mp4 from the recording kept in `out_dir`, which is only read."""
+def rebuild(out_dir: Path, name: str, dry_run: bool, changes: edits.Edits,
+            theme_name: str | None = None) -> Path:
+    """Build out_dir/<name>[.dry].mp4 from the recording kept in `out_dir`, which is only read,
+    with `changes` applied."""
     out_dir = out_dir.resolve()
-    recording = _load(out_dir, name, dry_run)
+    recording = load_kept(out_dir, name, dry_run)
     theme = find_theme(theme_name or recording.theme)
     with tempfile.TemporaryDirectory(prefix="showrunner-") as tmp, sync_playwright() as pw:
         work = Path(tmp)
         browser = pw.chromium.launch(args=LAUNCH_ARGS)  # draws text as `record` does
         try:
             _warn_about_footage(browser, recording.colors, read_colors(browser, work, theme))
-            return compose(browser, work, recording, theme,
+            return compose(browser, work, edits.edited(recording, changes), theme,
                            out_dir / f"{name}{'.dry' if dry_run else ''}.mp4")
         finally:
             browser.close()
