@@ -21,7 +21,6 @@ from ..recording.edits import Edited, Edits
 from ..recording.saved import Recording
 from ..recording.timeline import quiet_waits
 from ..themes.theme import Theme, ThemeError, find_theme
-from ..video.callouts import Callout
 from ..video.overlays import Slide
 from ..video.render import WIDTH, Zoom
 from .library import Library
@@ -312,8 +311,9 @@ def _contents(recording: Recording, changes: Edits, result: Edited) -> dict:
     return {
         "lines": lines, "slides": slides, "zooms": zooms,
         # what will be in the video, but isn't in the preview
-        "unseen": {"callouts": len([x for x in result.recording.callouts
-                                    if clock.span(x.start, x.end)]),
+        "unseen": {**{name: len([x for x in getattr(result.recording, name)
+                                 if clock.span(x.start, x.end)])
+                      for name in ("callouts", "spotlights", "steps")},
                    "narration": [x["key"] for x in lines if x["key"] in result.narration
                                  and not x["isCut"]]},
         "cuts": [{"from": x["from"], "to": x["to"]} for x in changes.cuts

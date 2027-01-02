@@ -311,7 +311,7 @@ def save_png(theme: Theme, out: Path) -> Path:
             read_colors(browser, Path(work), theme)  # the same checks a recording makes
             page = stopped_page(browser.new_context(), height=2160)
             show(page, Path(work), theme, _preview(), TITLE.css)
-            settle(page, ":root, body, .card, .card *, .caption, .caption *, .callout")
+            settle(page, ":root, body, .card, .card *, .caption, .caption *, .callout, .marker")
             page.evaluate("""() => {
                 for (const a of document.querySelector('.pulse').getAnimations()) {
                     a.pause();  // part way, as it ends invisible

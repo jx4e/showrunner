@@ -2,7 +2,7 @@
 
 It lives beside the mp4, in `recording/` (or `recording.dry/` for dry runs). Only the latest
 of each is kept, and a run that fails leaves the last good one alone, unless all that failed was
-drawing a slide or a callout.
+drawing a slide, a callout or steps.
 """
 import fcntl
 import json
@@ -13,8 +13,8 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
-from ..video.callouts import Callout
-from ..video.marks import Mark
+from ..video.callouts import Callout, Element, Steps
+from ..video.marks import Mark, Spotlight
 from ..video.overlays import Slide
 from ..video.render import View, Zoom
 
@@ -53,6 +53,8 @@ class Recording:
     theme: str = "default"
     marks: list[Mark] = field(default_factory=list)  # highlight rings and click pulses
     callouts: list[Callout] = field(default_factory=list)
+    spotlights: list[Spotlight] = field(default_factory=list)
+    steps: list[Steps] = field(default_factory=list)
     # An older showrunner filmed the ring and pulse with the app and kept no marks. These are
     # their colors in its footage, or "" if it has none, as in every recording made since.
     colors: tuple[str, str] = ("", "")
@@ -146,6 +148,9 @@ def load(folder: Path) -> Recording:
         zooms=[Zoom(**{**x, "view": View(**x["view"])}) for x in data.pop("zooms")],
         marks=[Mark(**x) for x in data.pop("marks", [])],
         callouts=[Callout(**x) for x in data.pop("callouts", [])],
+        spotlights=[Spotlight(**x) for x in data.pop("spotlights", [])],
+        steps=[Steps(**{**x, "elements": [Element(**y) for y in x["elements"]]})
+               for x in data.pop("steps", [])],
         colors=tuple(data.pop("colors")), voice=tuple(data.pop("voice", ("", ""))), **data)
     for file in (recording.raw, *(x.audio for x in recording.lines if x.audio),
                  *(image for x in recording.slides for image in x.images)):

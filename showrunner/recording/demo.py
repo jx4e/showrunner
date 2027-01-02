@@ -7,7 +7,7 @@ Playwright's event loop and freeze frames in the video.
 """
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import asdict, replace
 from math import inf
 from pathlib import Path
 
@@ -17,8 +17,8 @@ from .capture import Capture
 from ..components import images
 from ..components.component import Component, ComponentError, find_component
 from ..components.steps import check_set_times, fit
-from ..video.callouts import Callout, CalloutError, check_text
-from ..video.marks import Mark
+from ..video.callouts import Callout, CalloutError, Element, Steps, check_steps, check_text
+from ..video.marks import Mark, Spotlight
 from ..video.overlays import FADE, Slide
 from ..video.render import HEIGHT, WIDTH, View, Zoom
 
@@ -59,7 +59,7 @@ class Demo:
         self.slides: list[Slide] = []
         self.spoken: dict[str, tuple[float, float]] = {}  # key -> (start, duration)
         self.marks: list[Mark] = []  # drawn when the video is built, so a theme can restyle them
-        self._callouts: list[Callout] = []
+        self._shown: list[Callout | Spotlight | Steps] = []  # may still end sooner: see `_ended`
         self._speaking = False
         self._view = View()
         self.first_cue_at: float | None = None
@@ -87,8 +87,7 @@ class Demo:
         if remaining > 0:
             self.page.wait_for_timeout(remaining * 1000)
         end = self._capture.elapsed()
-        self._callouts = [replace(x, end=min(x.end, end)) if x.end == inf else x
-                          for x in self._callouts]
+        self._shown = [replace(x, end=end) if x.end == inf else x for x in self._shown]
 
     def _duration(self, key: str) -> float:
         if key not in self._lines:
@@ -244,27 +243,83 @@ class Demo:
         slide covers it, and points at where the element was when this was called.
         """
         check_text(text)
-        if seconds is not None and not seconds > 0:
-            raise CalloutError(f"callout {text!r}: seconds must be more than 0, got {seconds!r}")
-        if seconds is None and not self._speaking:
-            raise CalloutError(f"callout {text!r} is outside a voiceover block, so it has no end; "
-                               "move it into one, or give it seconds=")
-        locator.scroll_into_view_if_needed()
-        box = locator.bounding_box()
-        if box is None:
-            raise CalloutError(f"callout {text!r}: what it points at isn't visible; "
-                               "wait for it, or point at something else")
-        self._keep_in_view(box)
-        start = self._capture.elapsed()
-        self._callouts.append(Callout(text, box["x"], box["y"], box["width"], box["height"],
-                                      start, inf if seconds is None else start + seconds))
+        [box], start, end = self._show_on(f"callout {text!r}", [locator], seconds)
+        self._shown.append(Callout(text, **asdict(box), start=start, end=end))
 
-    @property
-    def callouts(self) -> list[Callout]:
+    def spotlight(self, locator: Locator, seconds: float | None = None) -> None:
+        """Dim everything except the element, for as long as a `callout` would show.
+
+        Use it when the page is busy and the line is about one part of it. Another spotlight takes
+        over from this one.
+        """
+        [box], start, end = self._show_on("spotlight", [locator], seconds)
+        if box.x <= 0 and box.y <= 0 and box.x + box.width >= WIDTH and (
+                box.y + box.height >= HEIGHT):
+            raise CalloutError("spotlight: that fills the whole page, so there is nothing to dim; "
+                               "choose something smaller")
+        self._shown.append(Spotlight(**asdict(box), start=start, end=end))
+
+    def steps(self, locators: Sequence[Locator], seconds: float | None = None,
+              steps: Sequence[float | None] = ()) -> None:
+        """Put a numbered marker on each element, one at a time, for as long as a `callout` would
+        show. All of them have to be on screen at once.
+
+        They are spread over the rest of the line. To time some yourself, give `steps` in seconds
+        from this call, as for a `slide`.
+        """
+        if isinstance(locators, Locator):
+            raise CalloutError("steps needs a list of elements, such as [a, b, c]; to mark "
+                               "everything that one locator matches, give it locator.all()")
+        set_times = check_steps(len(locators), steps, inf if seconds is None else seconds)
+        boxes, start, end = self._show_on("steps", locators, seconds)
+        self._shown.append(Steps(boxes, start, end, set_times))
+
+    def _show_on(self, what: str, locators: Sequence[Locator],
+                 seconds: float | None) -> tuple[list[Element], float, float]:
+        """Bring the elements into view. Returns where they are, and when to start and end."""
+        if seconds is not None and not seconds > 0:
+            raise CalloutError(f"{what}: seconds must be more than 0, got {seconds!r}")
+        if seconds is None and not self._speaking:
+            raise CalloutError(f"{what} is outside a voiceover block, so it has no end; "
+                               "move it into one, or give it seconds=")
+        for locator in locators:
+            locator.scroll_into_view_if_needed()
+        boxes = []
+        for i, locator in enumerate(locators, start=1):
+            which = f"number {i} of what it points at" if len(locators) > 1 else "what it points at"
+            box = locator.bounding_box()
+            if box is None:
+                raise CalloutError(f"{what}: {which} isn't visible; wait for it, or point at "
+                                   "something else")
+            x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+            if len(locators) > 1 and not (0 <= x <= WIDTH and 0 <= y <= HEIGHT):
+                raise CalloutError(f"{what}: {which} is off the screen once the others are on it; "
+                                   "choose things that fit on the screen together")
+            boxes.append(Element(box["x"], box["y"], box["width"], box["height"]))
+        left, top = min(x.x for x in boxes), min(x.y for x in boxes)
+        self._keep_in_view({"x": left, "y": top,
+                            "width": max(x.x + x.width for x in boxes) - left,
+                            "height": max(x.y + x.height for x in boxes) - top})
+        start = self._capture.elapsed()
+        return boxes, start, inf if seconds is None else start + seconds
+
+    def _ended(self, kind: type) -> list:
         """Each ends by the time its page was replaced, or a slide had faded in over it."""
         stops = [*self._capture.new_page_times, *(x.start + FADE for x in self.slides)]
         return [replace(c, end=min([c.end, *(x for x in stops if x > c.start)]))
-                for c in self._callouts]
+                for c in self._shown if isinstance(c, kind)]
+
+    @property
+    def callouts(self) -> list[Callout]:
+        return self._ended(Callout)
+
+    @property
+    def spotlights(self) -> list[Spotlight]:
+        return self._ended(Spotlight)
+
+    @property
+    def step_sets(self) -> list[Steps]:
+        return self._ended(Steps)
 
     def pause(self, seconds: float) -> None:
         self.page.wait_for_timeout(seconds * 1000)

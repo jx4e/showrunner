@@ -1,8 +1,8 @@
 """Themes: one CSS file, with any fonts and images beside it, that restyles the overlays.
 
 All of them are drawn after recording, so a recorded demo can change its theme: title cards and
-captions by video/overlays.py, callouts by video/callouts.py, the highlight ring and click pulse
-by video/marks.py.
+captions by video/overlays.py, callouts and the markers of steps by video/callouts.py, the highlight
+ring, click pulse and spotlight by video/marks.py.
 """
 import html
 import json
@@ -36,7 +36,10 @@ STARTER = """\
      --chart-color (the bars or line of a chart)   --diagram-color (arrows and edges of boxes)
      --image-panel (behind an image shown on a panel)
      --callout-background   --callout-radius   --callout-arrow (and its border's color)
-     --heading-, --subtitle-, --caption- or --callout- followed by font, size, weight or color
+     --marker-background   --marker-border   (the numbers of steps; like callouts unless set)
+     --spotlight-dim (see-through)   --spotlight-edge   --spotlight-radius
+     --heading-, --subtitle-, --caption-, --callout- or --marker-
+     followed by font, size, weight or color
 
    For a logo on title cards, add these:
      --logo: url("logo.svg");   --logo-size: 120px;   (its height)
@@ -46,6 +49,7 @@ STARTER = """\
      <div class="card"><h1>Heading</h1><p>Subtitle</p></div>      (1920x1080)
      <div class="caption">One or two lines of narration</div>
      <div class="callout">One click</div>
+     <div class="marker">1</div>
 
 .caption {{ border-radius: 0; }}
 
@@ -176,8 +180,9 @@ def read_colors(browser: Browser, work: Path, theme: Theme) -> tuple[str, str]:
         page = context.new_page()
         title = find_component("title")
         card = title.fill(page, {"heading": "A", "subtitle": "A"})
-        show(page, work, theme, f"{card}<div class=caption>A</div><div class=callout>A</div>",
-             title.css)
+        show(page, work, theme, f"{card}<div class=caption>A</div><div class=callout>A</div>"
+             "<div class=marker>1</div><div class=spotlight></div><div class=ring></div>"
+             "<div class=pulse></div>", title.css)
 
         def color(name: str) -> str:
             value = page.evaluate("n => getComputedStyle(document.documentElement)"

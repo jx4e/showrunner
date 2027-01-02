@@ -3,6 +3,7 @@ from playwright.sync_api import sync_playwright
 
 from showrunner.recording.capture import Capture
 from showrunner.recording.demo import Demo
+from showrunner.video.callouts import CalloutError
 
 
 @pytest.fixture(scope="module")
@@ -87,3 +88,11 @@ def test_ring_ends_when_the_page_is_left_but_not_on_a_change_of_address(demo):
     assert page.url.endswith("next.html")
     stayed, left = (m.end - m.start for m in demo.marks)
     assert stayed == pytest.approx(0.3) and 0.2 < left < 1.2
+
+
+def test_steps_takes_a_list_and_says_so_when_given_one_locator(browser):
+    page = browser.new_page()
+    demo = Demo(page, None, {}, "")
+    with pytest.raises(CalloutError, match=r"a list of elements, .* locator\.all\(\)"):
+        demo.steps(page.locator("button"), seconds=1)
+    page.close()

@@ -39,14 +39,25 @@ function RenderStatus({ session, state }: { session: EditSession; state: EditSta
     endContent={<Button size="sm" label="Watch it" href={link('videos', session.name)} />} />;
 }
 
+const count = (n: number, one: string, several: string) => (n === 0 ? '' : n === 1 ? `a ${one}` : `${n} ${several}`);
+
+function unseenTitle(unseen: string[]) {
+  const all = unseen.join(' and ');
+  const verb = unseen.length === 1 && all.startsWith('a ') ? "isn't" : "aren't";
+  return `${sentence(all).replace(/\.$/, '')} ${verb} in the preview`;
+}
+
 /** What doesn't fit, and how a dry run and a real one differ. */
 function Notes({ session, state }: { session: EditSession; state: EditState }) {
+  const { callouts, spotlights, steps } = state.unseen;
+  const unseen = [count(callouts, 'callout', 'callouts'), count(spotlights, 'spotlight', 'spotlights'),
+    count(steps, 'set of steps', 'sets of steps')].filter(Boolean);
   return <>
     {state.theme.problem && <Banner status="warning" title="The theme can't be shown" description={`${sentence(state.theme.problem)} This preview has the built-in look.`} />}
     {state.unseen.narration.length > 0 && <Banner status="info" title="The preview has the old narration"
       description={`The edits file has new words for ${state.unseen.narration.join(', ')}. The preview plays what was recorded, with its timing. Render uses the new words.`} />}
-    {state.unseen.callouts > 0 && <Banner status="info" title={state.unseen.callouts === 1 ? 'A callout isn\'t in the preview' : `${state.unseen.callouts} callouts aren't in the preview`}
-      description="Callouts can't be shown or changed here yet. Render includes them." />}
+    {unseen.length > 0 && <Banner status="info" title={unseenTitle(unseen)}
+      description="Callouts, spotlights and steps can't be shown or changed here yet. Render includes them." />}
     {state.skipped.map(({ what, at }) => <Banner key={what} status="warning" title="This change doesn't fit this recording, so it is left out"
       description={sentence(what)} endContent={<Button size="sm" label="Remove it" onClick={() => void session.act([at, null])} />} />)}
     {state.others.map(({ kind, skipped }) => skipped.length > 0 && <Banner key={kind} status="warning"

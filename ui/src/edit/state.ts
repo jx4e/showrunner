@@ -67,7 +67,7 @@ export interface EditState {
   lines: Line[];
   slides: SlidePart[];
   zooms: ZoomPart[];
-  unseen: { callouts: number; narration: string[] };  // what the preview leaves out: how many, and which lines
+  unseen: { callouts: number; spotlights: number; steps: number; narration: string[] };  // what the preview leaves out: how many, and which lines
   cuts: Cut[];
   quiet: Span[];
   sections: ({ line: string } & Span)[];

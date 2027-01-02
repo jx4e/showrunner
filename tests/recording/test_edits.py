@@ -10,7 +10,8 @@ from showrunner.recording import edits, runner, saved
 from showrunner.recording.edits import EditsError, apply, load
 from showrunner.recording.saved import Line, Recording
 from showrunner.recording.timeline import describe
-from showrunner.video.callouts import Callout
+from showrunner.video.callouts import Callout, Element, Steps
+from showrunner.video.marks import Spotlight
 from showrunner.video.overlays import FADE, Slide
 from showrunner.video.render import View, Zoom
 
@@ -261,6 +262,12 @@ TITLE = '"component": "title"'
     ('{"callouts": {"a/callout1": {"remove": false}}}', 'write {"text"'),
     ('{"callouts": {"a/callout1": {"text": 5}}}', "needs some text"),
     ('{"callouts": {"a/callout1": {"text": "' + "x" * 61 + '"}}}', "at most 60"),
+    ('{"spotlights": {"a/spotlight1": {}}}', 'to remove it, write {"remove": true}'),
+    ('{"spotlights": {"a/spotlight1": {"seconds": 2}}}', "can't have 'seconds'"),
+    ('{"spotlights": {"a/steps1": {"remove": true}}}', "'a/steps1' isn't a spotlight"),
+    ('{"steps": {"a/step1": {"remove": true}}}', "'a/step1' isn't steps; write it like 'intro/"),
+    ('{"steps": {"a/steps1": {}}}', 'write {"steps": [0, null, 4]} or {"remove": true}'),
+    ('{"steps": {"a/steps1": {"steps": [2, 1]}}}', "'a/steps1': steps: number 2 is set to 1 s"),
     ('{"cuts": {"from": 1, "to": 2}}', "cuts must be a list"),
     ('{"cuts": [[1, 2]]}', "cuts number 1 must be an object"),
     ('{"cuts": [{"from": 1}]}', "cuts number 1 needs 'to'"),
@@ -322,6 +329,28 @@ def test_callouts_are_listed_reworded_and_removed(tmp_path):
     assert [x.strip() for x in describe(recording, result).splitlines() if "/callout" in x] == [
         '+0.50  a/callout1: "Uno", 1.50 s [edited]', '+1.00  a/callout2: "Two", 1.00 s [removed]',
         '+0.00  b/callout1: "Three", 3.00 s [2.00 s left]']
+
+
+def test_spotlights_and_steps_are_listed_retimed_and_removed(tmp_path):
+    lit = [Spotlight(10, 20, 30, 40, 3.5, 5.0), Spotlight(1, 2, 3, 4, 8.0, 9.0)]
+    marked = [Element(1, 2, 3, 4)] * 3
+    sets = [Steps(marked, 3.6, 5.0), Steps(marked, 8.0, 10.0, [0, 1]), Steps(marked, 8.5, 10.0)]
+    recording = made(spotlights=lit, steps=sets)
+    result = apply(recording, edit(
+        tmp_path, spotlights={"a/spotlight1": {"remove": True}, "a/spotlight2": {"remove": True}},
+        steps={"a/steps1": {"steps": [None, 1]}, "b/steps1": {"steps": [0, 7]},
+               "b/steps2": {"remove": True}}))
+    assert result.recording.spotlights == lit[1:]
+    assert result.recording.steps == [Steps(marked, 3.6, 5.0, [None, 1]), sets[1]]
+    assert result.skipped == ["spotlight 'a/spotlight2': 'a' has no spotlight2",
+                              "steps 'b/steps1': step 2 is set to 7 s, but the set lasts 2.00 s"]
+    assert [x.strip() for x in describe(recording, result).splitlines()
+            if "/spotlight" in x or "/steps" in x] == [
+        "+0.50  a/spotlight1: x 25, y 40, 1.50 s [removed]",
+        "+0.60  a/steps1: 3 markers, 1.40 s, steps [null, 1] [edited]",
+        "+0.00  b/spotlight1: x 2, y 4, 1.00 s",
+        "+0.00  b/steps1: 3 markers, 2.00 s, steps [0, 1]",
+        "+0.50  b/steps2: 3 markers, 1.50 s [removed]"]
 
 
 def cut_up(tmp_path, *cuts, **changes):

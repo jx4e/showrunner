@@ -21,10 +21,10 @@ export interface Part {
   settings: Setting[];
 }
 
-export type PartId = 'all' | 'card' | 'heading' | 'subtitle' | 'caption' | 'callout' | 'ring' | 'click';
+export type PartId = 'all' | 'card' | 'heading' | 'subtitle' | 'caption' | 'callout' | 'marker' | 'spotlight' | 'ring' | 'click';
 export type SampleId = 'heading' | 'subtitle' | 'caption';
 
-const text = (part: SampleId | 'callout', min: number, max: number): Setting[] => [
+const text = (part: SampleId | 'callout' | 'marker', min: number, max: number): Setting[] => [
   { name: `--${part}-font`, label: 'Font', kind: 'font' },
   { name: `--${part}-size`, label: 'Size', kind: 'size', min, max },
   { name: `--${part}-weight`, label: 'Weight', kind: 'weight' },
@@ -72,6 +72,25 @@ export const PARTS: Record<PartId, Part> = {
       { name: '--callout-background', label: 'Background', kind: 'background' },
       { name: '--callout-radius', label: 'Corner rounding', kind: 'size', prop: 'borderTopLeftRadius', min: 0, max: 40 },
       { name: '--callout-arrow', label: 'Arrow and border color', kind: 'color', prop: 'borderTopColor' },
+    ],
+  },
+  marker: {
+    label: 'Step number',
+    hint: 'Numbers things in the app, one after the other. It looks like a callout unless you change it.',
+    el: '.marker',
+    settings: [
+      ...text('marker', 24, 48),
+      { name: '--marker-background', label: 'Background', kind: 'background' },
+      { name: '--marker-border', label: 'Border color', kind: 'color', prop: 'borderTopColor' },
+    ],
+  },
+  spotlight: {
+    label: 'Spotlight',
+    hint: 'Dims everything in the app but one thing.',
+    settings: [
+      { name: '--spotlight-dim', label: 'Color of the dimmed part', kind: 'color' },
+      { name: '--spotlight-edge', label: 'Edge color', kind: 'color' },
+      { name: '--spotlight-radius', label: 'Corner rounding', kind: 'size', min: 0, max: 40 },
     ],
   },
   ring: {

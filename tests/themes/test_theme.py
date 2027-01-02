@@ -214,6 +214,11 @@ def test_image_missing_from_an_animation_is_reported(browser, tmp_path, keyframe
     ('@font-face { font-family: Gone; src: url("gone.woff2"); } :root { --font: Gone; }', "gone.woff2"),
     ('@font-face { font-family: Gone; src: url("gone.woff2"); } :root { --heading-font: Gone; }',
      "gone.woff2"),
+    ('@font-face { font-family: Gone; src: url("gone.woff2"); } :root { --marker-font: Gone; }',
+     "gone.woff2"),
+    ('.spotlight { background: url("gone.png"); }', "gone.png"),
+    ('.ring { background: url("gone.png"); }', "gone.png"),
+    ('.pulse { background: url("gone.png"); }', "gone.png"),
     (":root { --accent: linear-gradient(red, blue); }", "must be a color"),
 ])
 def test_broken_theme_is_reported(browser, tmp_path, css, message):
