@@ -1,0 +1,9 @@
+[type]
+type = "text"
+
+[values]
+type = "a dict"
+
+[heading]
+type = "text"
+default = ""

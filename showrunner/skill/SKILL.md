@@ -97,6 +97,12 @@ Visual helpers:
   - `slide("number", key="result", value="$1,234.50", label="saved a month", count=True)`: one large
     number. `value` is text and is shown exactly as written. `count=True` counts up to it from 0 if it is one number, with or without
     text around it (`"-12%"`, `"50x"`); others, such as `"3 in 4"`, just appear. `label` is optional.
+  - `slide("chart", key="result", type="bar", values={"Before": "$1,200", "After": "$300"}, heading="Monthly cost")`:
+    `type="bar"` grows 2 to 8 bars one at a time; `type="line"` draws a line through 2 to 60 points, in order.
+    Each value is shown exactly as written, so write it as text with its symbols and separators, and the same way in
+    every value: not `"$1.2M"` beside `"$900K"`. Put a unit that is a word in the heading and give only the numbers:
+    `heading="Hours per export"` with `"3"` and `"1"`, not `"3 hours"` and `"1 hour"`. Keep values short: round a
+    computed one and write it as text, such as `"33.3"`. One series only. Each bar or point is a step. `heading` is optional.
 
   A slide that builds up in steps spreads them over its line by itself. Set times only when one has to match a
   word: `steps=[None, None, 4]` puts the third 4 s after the slide starts and spreads the rest, and
@@ -111,6 +117,12 @@ bullet saying that it works. Use a slide only for what the app can't show:
 
 - the problem, before the fix: `bullets`, or a title if one line says it;
 - the result as a number: `number`. Count up for an amount that grew or was saved, not for a year or a version;
+- how a few numbers compare, when the difference is the point: `chart`. Use `bar` for separate things, such as before and
+  after or one per team, and `line` for one thing over time. One number is a `number`, and a chart the app
+  already has is better shown in the app. Say what is measured in `heading`. Two to five bars read best. A line with more
+  than about six points names only some of them: its highest and lowest, then its last and first where
+  there is room. Keep its names short, such as `Sep`: long words leave room for fewer. Both always
+  include zero, so a small change looks small; don't try to make it look larger;
 - a recap of a demo with several parts: `bullets`.
 
 Besides the opening and closing cards, one or two slides are enough, and a short demo needs none.
@@ -118,7 +130,8 @@ Use two to four bullets of up to about six words, in the order the line says the
 key words, not the narration again. Speak a line over each slide (`key=`) so it isn't silent.
 
 **Never invent or estimate a number.** Use only one that the user gave you or that the app shows, written the
-same way. If you don't have one, leave the slide out, or ask.
+same way. That goes for every value in a chart: no example data, and no points filled in between the
+ones you have. If you don't have them, leave the slide out, or ask.
 
 ## Themes
 
@@ -303,6 +316,7 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | `... .edits.json: ...` and nothing was made | A mistake in the edits file: the message names the entry and what is allowed |
 | `slide N of the video (...): its text doesn't fit on the slide` | Too many or too long bullets, or a long label, for this theme. Cut words first, or split the slide in two. The recording was kept: shorten the text in `<name>.edits.json` and run `showrunner render <name>` (add `--dry-run` for a dry run), and change the demo script to match. Splitting a slide needs a new `record` |
 | `... slide: step N is set to ...` / `steps is a list of N ...` / `steps: number N ...` | The `steps` of that `demo.slide` are past its end, more than it has, or out of order. Fix or leave out the time; the rest are spread |
+| `'chart' slide: ...` | The values can't be drawn honestly or readably: the message says which one and why. The recording was kept: correct `values` in `<name>.edits.json` (give all of them, as they replace the old ones), run `showrunner render <name>`, and change the demo script to match |
 | `no theme ...` / `theme ... couldn't load` | Wrong theme name, or `theme.css` points at a font or image that isn't in its folder |
 | Long silence in the final | A slow step without narration over it: cut it (`cuts` in `<name>.edits.json`), or extend the line covering it |
 | `skipped an edit ...: it would chop through the narration of ...` | The cut covers part of a line. Use the times in the message: the first keeps the line, the second removes it |

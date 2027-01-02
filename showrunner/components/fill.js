@@ -3,7 +3,8 @@
 // A dict arrives as {pairs: [[key, value], ...]}, because a plain object moves keys like "2024" to
 // the front. The proxy lists them in the order given, and is used like any object.
 // Returns the HTML, and how many steps it asked the times of. `times` can be empty to learn that.
-([source, settings, times]) => {
+// If the component calls refuse('why'), returns null and why instead.
+([source, settings, times, end = Infinity]) => {
   class Markup {
     constructor(text) { this.text = text; }
   }
@@ -28,8 +29,21 @@
     count = Math.max(count, i + 1);
     return times[i] ?? 0;
   };
-  const fill = new Function('html', 'step', ...Object.keys(settings),
+  // How many times its font size `text` is wide at most, for the CSS to keep it on one line.
+  // Goes by Verdana Bold, which is wider than most fonts. The last width is for m, w, arrows and
+  // other scripts.
+  const ems = (text) => [...text].reduce((sum, c) => sum + (/[\s.,:'’]/.test(c) ? 0.4
+    : /[a-ln-vx-z\d$€£¥/-]/.test(c) ? 0.72 : /[A-LN-VX-Z+=<>~#&]/.test(c) ? 0.88
+    : c === '%' ? 1.3 : 1.15), 0.1);
+  class Refusal extends Error {}
+  const refuse = (why) => { throw new Refusal(why); };
+  const fill = new Function('html', 'step', 'end', 'ems', 'refuse', ...Object.keys(settings),
                             'return html`' + source + '`');
-  const { text } = fill(html, step, ...Object.values(settings).map(read));
-  return [text, count];
+  try {
+    const { text } = fill(html, step, end, ems, refuse, ...Object.values(settings).map(read));
+    return [text, count];
+  } catch (e) {
+    if (e instanceof Refusal) return [null, e.message];
+    throw e;
+  }
 }
