@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { outlivesPage, request as ask, RequestError } from '../server';
 import type { PartId, SampleId } from './parts';
 import { Preview } from './preview';
+import { readUpload } from './upload';
 
 type Values = Record<string, string>;
 
@@ -13,6 +14,7 @@ export interface Config {
   defaults: Values;
   captionChars: number;
   samples: Record<SampleId, string>;
+  maxUpload: number;  // bytes
 }
 
 interface FileState {
@@ -21,6 +23,7 @@ interface FileState {
   cssVersion: string;  // of theme.css alone
   undo: boolean;
   values: Values;
+  fonts: string[];     // families with an @font-face rule
   missing: string[];
   stale?: boolean;     // the preview must load the CSS again
   conflict?: boolean;  // someone else changed theme.css, so ours was not saved
@@ -37,11 +40,13 @@ export class Session {
   css = '';
   canUndo = false;
   missing: string[] = [];
+  fonts: string[] = [];
   status = { text: 'Loading', bad: false };
   samples: Record<SampleId, string>;
 
   refused = '';                              // why the server won't take the unsaved change as it is
 
+  private problem = { name: '', text: '' };  // why the last files added for this setting were not
   private file: FileState | null = null;     // the server's last answer
   private cssVersion = '';                   // the theme.css that our text started from
   private saved: Values = {};
@@ -69,7 +74,15 @@ export class Session {
   private say(text: string, bad = false) { this.status = { text, bad }; }
 
   get loaded() { return this.version !== null && this.preview.ready; }
-  isDefault(name: string) { return { ...this.saved, ...this.pending }[name] === this.config.defaults[name]; }
+  value(name: string) { return { ...this.saved, ...this.pending }[name]!; }
+  isDefault(name: string) { return this.value(name) === this.config.defaults[name]; }
+
+  fontProblem = (font: string) =>
+    this.preview.isBroken(font) ? "This font's file can't be used, so recording will fail."
+    : this.fonts.includes(font) || this.preview.hasFont(font) ? ''
+    : "This font isn't installed here, so videos will use a fallback.";
+
+  uploadProblem(name: string) { return this.problem.name === name ? this.problem.text : ''; }
 
   private request(what: string, body?: object) { return ask<FileState>(`/theme/${this.config.name}/${what}`, body); }
 
@@ -95,7 +108,7 @@ export class Session {
 
   frameLoaded = async () => {
     if (!this.preview.ready) return;
-    const fonts = this.preview.wire();
+    const fonts = this.preview.wire(() => this.show());
     void this.poll();
     await fonts;
     this.show();
@@ -111,6 +124,7 @@ export class Session {
   select(id: PartId) {
     this.setAdvanced(false);
     this.selected = this.preview.selected = id;
+    this.problem = { name: '', text: '' };
     this.preview.outline();
     this.changed();
   }
@@ -133,8 +147,25 @@ export class Session {
   /** Save our text over the version that was written somewhere else. */
   replaceFile = () => { this.cssVersion = this.file!.cssVersion; this.queue(0); this.changed(); };
 
+  /** Add files to the theme's folder and use them for a setting. */
+  async upload(name: string, files: File[]) {
+    this.problem = { name: '', text: '' };
+    try {
+      const body = { name, files: await readUpload(files, name === '--logo', this.config.maxUpload) };
+      await this.settle();
+      if (this.stuck) throw new Error("Not added, because your last change isn't saved yet.");
+      this.say('Saving');
+      await this.send('upload', body);
+    } catch (e) {
+      this.problem = { name, text: (e as Error).message };
+      this.changed();
+    }
+  }
+
+  private async settle() { while (this.saving || (this.unsaved && !this.stuck)) { await this.save(); await sleep(20); } }
+
   undo = async () => {
-    while (this.saving || (this.unsaved && !this.stuck)) { await this.save(); await sleep(20); }
+    await this.settle();
     if (this.refused) this.discard();
     else if (this.canUndo) await this.send('undo', { version: this.version });
   };
@@ -173,6 +204,7 @@ export class Session {
     this.saved = state.values;
     this.canUndo = state.undo;
     this.missing = state.missing;
+    this.fonts = state.fonts;
     if (this.pendingCss !== null) return;
     this.css = state.css.replaceAll('\r\n', '\n');
     this.cssVersion = state.cssVersion;
@@ -194,6 +226,11 @@ export class Session {
     } catch (e) {
       if (!(e instanceof RequestError)) throw e;
       restore();
+      if (url === 'upload') {
+        this.problem = { name: (body as { name: string }).name, text: e.message };
+        this.say('Up to date');
+        return;
+      }
       if (e.retry || !this.unsaved) this.failed = true;
       else this.refused = e.message;
       this.say(e.message, true);

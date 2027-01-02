@@ -20,6 +20,7 @@
 }
 .swatches input:disabled { opacity: .45; cursor: default; }
 .swatches input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.filename { overflow-wrap: anywhere; }
 .path { user-select: all; overflow-wrap: anywhere; }
 .css textarea { font: 13px/1.5 ui-monospace, monospace; white-space: pre; min-height: 60vh; }
 

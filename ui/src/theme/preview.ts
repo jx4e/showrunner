@@ -2,9 +2,9 @@
 import { PARTS, type PartId, type SampleId, type Setting } from './parts';
 
 const PROPS = { font: 'fontFamily', size: 'fontSize', weight: 'fontWeight', color: 'color', align: 'textAlign',
-  background: 'background' } as const;
+  background: 'background', logo: 'content', place: 'position' } as const;
 const PROBES = { font: ['a', 'b'], size: ['11px', '12px'], weight: ['300', '800'], color: ['red', 'blue'],
-  align: ['left', 'right'], background: ['red', 'blue'] } as const;
+  align: ['left', 'right'], background: ['red', 'blue'], logo: ['none', 'url("data:,")'], place: ['above', 'top'] } as const;
 const OUTLINE_GAP = { heading: 12, subtitle: 12, caption: 8, ring: 16, click: 12, card: -6 };
 const CLICKABLE = ['heading', 'subtitle', 'caption', 'ring', 'click', 'card'] as const;
 const PICK = '#2f6fed';
@@ -21,13 +21,13 @@ export class Preview {
 
   get ready() { return !!this.frame?.contentDocument?.getElementById('__showrunner_cursor'); }
   private get doc() { return this.frame!.contentDocument!; }
-  private style(el: Element) { return this.frame!.contentWindow!.getComputedStyle(el); }
+  private style(el: Element, pseudo?: string) { return this.frame!.contentWindow!.getComputedStyle(el, pseudo); }
 
   /** The current look of a setting, as computed CSS. Backgrounds are "image|color". */
-  read(id: PartId, { kind, prop, name }: Setting): string {
+  read(id: PartId, { kind, prop, name, ofLogo }: Setting): string {
     const part = PARTS[id], el = part.el && this.doc.querySelector(part.el);
     if (el) {
-      const style = this.style(el);
+      const style = this.style(el, ofLogo && '::before');
       return kind === 'background' ? `${style.backgroundImage}|${style.backgroundColor}` : style[prop ?? PROPS[kind]];
     }
     const probe = this.doc.createElement('i');
@@ -50,6 +50,11 @@ export class Preview {
     return a === b;
   }
 
+  get hasLogo() { return this.style(this.doc.documentElement).getPropertyValue('--logo') !== 'none'; }
+
+  /** True if the theme brings this font in a file, and the browser can't use it. */
+  isBroken(font: string) { return [...this.doc.fonts].some((f) => f.status === 'error' && f.family.replace(/["']/g, '') === font); }
+
   hasFont(font: string): boolean {
     if (font === SYSTEM_FONT || [...this.doc.fonts].some((f) => f.family.replace(/["']/g, '') === font)) return true;
     const ctx = document.createElement('canvas').getContext('2d')!;
@@ -61,7 +66,9 @@ export class Preview {
 
   apply(values: Record<string, string>, samples: Record<SampleId, string>) {
     if (!this.ready) return;
-    for (const [name, value] of Object.entries(values)) this.doc.documentElement.style.setProperty(name, value);
+    const root = this.doc.documentElement.style;
+    // a url() only works from the theme's own file, which has the same value
+    for (const [name, value] of Object.entries(values)) root.setProperty(name, value.includes('url(') ? '' : value);
     for (const [id, text] of Object.entries(samples)) this.doc.getElementById(id)!.textContent = text;
     this.doc.getElementById('subtitle')!.style.display = samples.subtitle ? '' : 'none';  // videos leave it out when empty
     this.outline();
@@ -73,15 +80,16 @@ export class Preview {
     const old = this.doc.getElementById('theme')!, link = this.doc.createElement('link');
     link.rel = 'stylesheet';
     link.href = `v/${version.replace(/\W/g, '')}/theme.css`;
-    link.onload = link.onerror = () => { old.remove(); done(); this.doc.fonts.ready.then(() => this.outline()); };
+    link.onload = link.onerror = () => { old.remove(); done(); };
     old.removeAttribute('id');
     link.id = 'theme';
     old.after(link);
   }
 
   /** Make the page clickable. Returns once its fonts have loaded. */
-  async wire() {
+  async wire(onFonts: () => void) {
     const d = this.doc;
+    d.fonts.addEventListener('loadingdone', onFonts);  // also when some failed
     d.documentElement.style.cursor = 'pointer';
     d.addEventListener('mousemove', (e) => this.hover(this.partAt(e.clientX, e.clientY)));
     d.documentElement.addEventListener('mouseleave', () => this.hover(null));

@@ -35,11 +35,14 @@ STARTER = """\
      --card-align (left, center, right)   --caption-radius   --ring-color   --click-color
      --heading-, --subtitle- or --caption- followed by font, size, weight or color
 
+   For a logo on title cards, add these:
+     --logo: url("logo.svg");   --logo-size: 120px;   (its height)
+     --logo-position: above;    (the heading; or top left, top, top right)
+
    Anything else is plain CSS. The markup is:
      <div class="card"><h1>Heading</h1><p>Subtitle</p></div>      (1920x1080)
      <div class="caption">One or two lines of narration</div>
 
-.card::before {{ content: url("logo.svg"); margin-bottom: 48px; }}
 .caption {{ border-radius: 0; }}
 
    Animations play when the card or caption appears:

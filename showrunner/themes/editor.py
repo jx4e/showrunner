@@ -3,6 +3,7 @@
 theme.css stays the source of truth. The page polls for changes made in a text editor, and
 its own controls rewrite only the value of a variable, leaving the rest of the file alone.
 """
+import base64
 import hashlib
 import json
 import re
@@ -19,9 +20,11 @@ from ..recording.capture import LAUNCH_ARGS, cursor_script
 from ..video.animation import SETTLE, settle, stopped_page
 from ..video.overlays import CAPTION_BOTTOM, CAPTION_CHARS, CAPTION_MARGIN
 from .theme import BASE_CSS, DEFAULT, Theme, read_colors, show
+from .uploads import keep, logo_kind, read_font
 
 OPAQUE = re.compile(r"""/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'"""
                     r"""|url\(\s*(?!["'\s])[^)]*\)""", re.DOTALL)
+MAX_UPLOAD = 15_000_000  # all the files added at once
 SAMPLES = {
     "heading": "Bulk export",
     "subtitle": "50 clients, one file",
@@ -35,10 +38,14 @@ def _mask(css: str) -> str:
     return OPAQUE.sub(lambda m: (" " if m[0].startswith("/*") else "x") * len(m[0]), css)
 
 
-def _root_blocks(masked: str) -> list[tuple[int, int]]:
-    """Spans between the braces of each top-level `:root { }` (not those inside @media)."""
-    return [m.span(1) for m in re.finditer(r":root\s*\{([^{}]*)\}", masked)
+def _blocks(masked: str, selector: str) -> list[re.Match]:
+    """Each top-level `selector { }` (not those inside @media), with what is between the braces."""
+    return [m for m in re.finditer(rf"{selector}\s*\{{([^{{}}]*)\}}", masked)
             if masked.count("{", 0, m.start()) == masked.count("}", 0, m.start())]
+
+
+def _root_blocks(masked: str) -> list[tuple[int, int]]:
+    return [m.span(1) for m in _blocks(masked, ":root")]
 
 
 def _declarations(css: str) -> dict[str, tuple[int, int]]:
@@ -75,6 +82,32 @@ def set_variable(css: str, name: str, value: str) -> str:
         at = blocks[-1][0]
         return f"{css[:at]}\n  {name}: {value};{css[at:]}"
     return f"{css.rstrip()}\n\n:root {{\n  {name}: {value};\n}}\n".lstrip()
+
+
+def read_fonts(css: str) -> list[str]:
+    """The font families the theme brings itself."""
+    found = []
+    for block in _blocks(_mask(css), "@font-face"):
+        name = re.search(r"font-family\s*:\s*([^;]+)", css[block.start(1):block.end(1)])
+        if name:
+            found.append(name[1].strip().strip("\"'"))
+    return list(dict.fromkeys(found))
+
+
+def add_font_rule(css: str, rule: str) -> str:
+    """After the other fonts, so that it wins over an older file of the same font, else above the
+    variables: an @import has to stay before it."""
+    masked = _mask(css)
+    fonts, roots = _blocks(masked, "@font-face"), _blocks(masked, ":root")
+    if any(css[m.start():m.end()] == rule for m in fonts):
+        return css
+    if fonts:
+        at = fonts[-1].end()
+        return f"{css[:at]}\n{rule}{css[at:]}"
+    if roots:
+        at = roots[0].start()
+        return f"{css[:at]}{rule}\n\n{css[at:]}"
+    return f"{css.rstrip()}\n\n{rule}\n".lstrip()
 
 
 TITLE = find_component("title")
@@ -177,6 +210,7 @@ class Editor:
                 "cssVersion": _digest(css.encode("utf-8")), "undo": bool(self.history),
                 "values": DEFAULTS | {
                     k: v for k, v in read_variables(css).items() if k in DEFAULTS},
+                "fonts": read_fonts(css),
                 "missing": sorted(f for f in self.missing
                                   if Path(f).name in used and not (self.folder / f).is_file())}
 
@@ -223,6 +257,26 @@ class Editor:
             self._replace(old, css, "css")
             return self._state() | {"stale": True}
 
+    def upload(self, name: str, files: list[dict]) -> dict:
+        """Add a logo or the files of a font, and set the variable `name` to it: one undo step.
+        Undoing leaves the files, in case something else uses them by now."""
+        sent = [(x["name"], base64.b64decode(x["data"], validate=True)) for x in files]
+        with self.lock:
+            old = css = self._read()
+            if name == "--logo" and len(sent) == 1:
+                [(file, data)] = sent
+                value = f'url("{keep(self.folder, file, logo_kind(file, data), data)}")'
+            elif name in DEFAULTS and name.endswith("font") and sent:
+                fonts = [read_font(file, data) for file, data in sent]  # all, before keeping any
+                for (file, data), font in zip(sent, fonts):
+                    rule = font.rule(keep(self.folder, file, font.kind, data))
+                    css = add_font_rule(css, rule.replace("\n", "\r\n") if "\r\n" in css else rule)
+                value = f'"{fonts[0].family}", sans-serif'
+            else:
+                raise ValueError(f"can't add {len(sent)} files for {name!r}")
+            self._replace(old, set_variable(css, name, value), object())
+            return self._state() | {"stale": True}
+
     def undo(self) -> dict:
         with self.lock:
             if self.history and self._read() == self.written:
@@ -232,7 +286,8 @@ class Editor:
 
     def config(self) -> dict:
         return {"name": self.name, "path": str(self.css),
-                "defaults": DEFAULTS, "captionChars": CAPTION_CHARS, "samples": SAMPLES}
+                "defaults": DEFAULTS, "captionChars": CAPTION_CHARS, "samples": SAMPLES,
+                "maxUpload": MAX_UPLOAD}
 
     def frame(self) -> str:
         return _page(self.name, _preview())
