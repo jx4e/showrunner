@@ -12,7 +12,7 @@ from showrunner.recording.capture import LAUNCH_ARGS
 from showrunner.recording.saved import Line, Recording, RecordingError
 from showrunner.themes.theme import Theme
 from showrunner.video.compose import compose
-from showrunner.video.overlays import Card
+from showrunner.video.overlays import Slide
 from showrunner.video.render import View, Zoom
 
 
@@ -22,7 +22,7 @@ def make(tmp_path, content=b"video", **changes):
     audio.write_bytes(b"audio")
     values = dict(raw=raw, trim_start=0.5, end=9.0, colors=("red", "blue"), theme="acme",
                   lines=[Line("a", "Café “one”", 1.0, 2.0, audio), Line("b", "Two", 3.0, 1.0)],
-                  cards=[Card("Hi", "there", 0.5, 1.0)], zooms=[Zoom(1.0, 0.7, View(1, 2, 960))])
+                  slides=[Slide("title", {"heading": "Hi", "subtitle": "there"}, 0.5, 1.0)], zooms=[Zoom(1.0, 0.7, View(1, 2, 960))])
     return Recording(**{**values, **changes})
 
 
@@ -33,7 +33,7 @@ def test_round_trip_is_self_contained(tmp_path):
     assert saved.load(folder) == kept
     assert not recording.raw.exists() and kept.raw.read_bytes() == b"video"
     assert kept.lines[0].audio.parent == folder and kept.lines[0].audio.read_bytes() == b"audio"
-    assert (kept.cards, kept.zooms, kept.colors) == (recording.cards, recording.zooms, recording.colors)
+    assert (kept.slides, kept.zooms, kept.colors) == (recording.slides, recording.zooms, recording.colors)
     assert kept.lines[0].text == "Café “one”" and kept.lines[1] == recording.lines[1]
 
 

@@ -1,4 +1,4 @@
-"""Title cards and captions: drawn in Chromium, laid over the video by render.mux.
+"""Slides and captions: drawn in Chromium, laid over the video by render.mux.
 
 Text is rendered by the browser because many ffmpeg builds (Homebrew's included) have no
 text filters. Overlaying after capture means navigation and zooms never disturb it.
@@ -12,6 +12,7 @@ from pathlib import Path
 
 from playwright.sync_api import Browser, Page
 
+from ..components.component import find_component
 from ..themes.theme import Theme, check_loads, show
 from .animation import HEIGHT, WIDTH, film, is_animated, settle, stopped_page
 from .render import Overlay
@@ -23,9 +24,10 @@ CAPTION_MARGIN = 40  # transparent space kept around a caption so a theme's shad
 
 
 @dataclass(frozen=True)
-class Card:
-    heading: str
-    subtitle: str
+class Slide:
+    """Covers the app. Its component is looked up when it is drawn, so it can change later."""
+    component: str
+    settings: dict
     start: float  # seconds on the capture clock
     end: float
 
@@ -64,11 +66,6 @@ def caption_cues(narration: list[tuple[str, str]],
     return cues
 
 
-def _card_html(card: Card) -> str:
-    subtitle = f"<p>{html.escape(card.subtitle)}</p>" if card.subtitle else ""
-    return f"<div id=o class=card><h1>{html.escape(card.heading)}</h1>{subtitle}</div>"
-
-
 def _caption_html(caption: Caption) -> str:
     return (f"<div id=o style='width:max-content;padding:{CAPTION_MARGIN}px'>"
             f"<div class=caption>{html.escape(caption.text)}</div></div>")
@@ -76,13 +73,13 @@ def _caption_html(caption: Caption) -> str:
 
 def draw_overlay(page: Page, work: Path, name: str, theme: Theme, body: str, start: float,
                  end: float, bottom: int = 0, fade_in: float = 0.0,
-                 fade_out: float = 0.0) -> Overlay:
+                 fade_out: float = 0.0, css: Path | None = None) -> Overlay:
     """Draw any HTML `body` as an overlay, animated if anything in it is. `page`: a stopped_page.
 
     An element with id "o" is cut out and placed by render.mux; without one, the overlay is
-    the whole 1920x1080 page. Animations start when the overlay does.
+    the whole 1920x1080 page. Animations start when the overlay does. `css`: as for `show`.
     """
-    show(page, work, theme, body)
+    show(page, work, theme, body, css)
     part = page.locator("#o")
     whole_page = part.count() == 0
     animated = is_animated(page)
@@ -94,7 +91,7 @@ def draw_overlay(page: Page, work: Path, name: str, theme: Theme, body: str, sta
                 (width - o.offsetWidth) / 2 - o.offsetLeft,
                 bottom - o.offsetHeight - o.offsetTop]""",
                                  [WIDTH, HEIGHT - bottom])
-            show(page, work, theme, body)
+            show(page, work, theme, body, css)
             if x or y:
                 page.evaluate("""([x, y]) => Object.assign(document.body.style,
                     {position: 'relative', left: `${x}px`, top: `${y}px`})""", [x, y])
@@ -107,22 +104,23 @@ def draw_overlay(page: Page, work: Path, name: str, theme: Theme, body: str, sta
     return Overlay(path, start, end, bottom, fade_in, fade_out, animated)
 
 
-def render_overlays(browser: Browser, work: Path, cards: list[Card], captions: list[Caption],
+def render_overlays(browser: Browser, work: Path, slides: list[Slide], captions: list[Caption],
                     video_end: float, theme: Theme = Theme()) -> list[Overlay]:
-    """Draw everything, cards first so captions sit on top of them."""
-    if not cards and not captions:
+    """Draw everything, slides first so captions sit on top of them."""
+    if not slides and not captions:
         return []
     context = browser.new_context()
     try:
         page = stopped_page(context)
         overlays = []
-        for i, card in enumerate(cards):
-            # a card that closes the video holds to the last frame instead of fading to the app
-            closes = video_end - card.end < 0.1
+        for i, slide in enumerate(slides):
+            component = find_component(slide.component)
+            # a slide that closes the video holds to the last frame instead of fading to the app
+            closes = video_end - slide.end < 0.1
             overlays.append(draw_overlay(
-                page, work, f"card{i}", theme, _card_html(card), card.start,
-                video_end if closes else card.end,
-                fade_in=FADE, fade_out=0.0 if closes else FADE))
+                page, work, f"slide{i}", theme, component.fill(page, slide.settings), slide.start,
+                video_end if closes else slide.end,
+                fade_in=FADE, fade_out=0.0 if closes else FADE, css=component.css))
         for i, caption in enumerate(captions):
             overlays.append(draw_overlay(
                 page, work, f"caption{i}", theme, _caption_html(caption), caption.start,

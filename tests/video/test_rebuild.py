@@ -6,10 +6,12 @@ import pytest
 from PIL import Image
 
 from showrunner import cli, paths
+from showrunner.components import component
 from showrunner.recording import saved
 from showrunner.recording.capture import DEFAULT_ACCENT
 from showrunner.recording.saved import Line, Recording
 from showrunner.themes.theme import create_theme
+from showrunner.video.overlays import Slide
 
 
 @pytest.fixture(autouse=True)
@@ -151,10 +153,26 @@ def test_failures_are_clear_and_keep_the_old_video(tmp_path, capsys, monkeypatch
     fails(2, "no theme 'nope'", "--theme", "nope")
     fails(2, "gone.png", "--theme", "broken")
     good = data.read_text()
-    data.write_text(good.replace('"format": 1', '"format": 99'))
+    data.write_text(good.replace(f'"format": {saved.FORMAT}', '"format": 1'))
     fails(2, "different version")
     data.write_text(good[:50])
     fails(2, "damaged")
     data.write_text(good)
     (out_dir / "recording.dry" / saved.RAW).write_bytes(b"not a video")
     fails(1, "ffmpeg")
+
+
+def test_changed_component_needs_only_a_render(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(component, "COMPONENTS_DIR",
+                        shutil.copytree(component.COMPONENTS_DIR, tmp_path / "components"))
+    out_dir = keep(tmp_path, slides=[Slide("title", {"heading": "Hi"}, 0.0, 2.0)])
+    mp4, title = out_dir / "shown.dry.mp4", tmp_path / "components" / "title"
+    (title / "component.css").write_text(".banner { height: 1080px; background: #00ff00; }")
+    (title / "component.html").write_text('<div id="o" class="banner">${heading}</div>')
+    assert cli.main(["render", "shown", "--dry-run"]) == 0
+    r, g, b = pixel(mp4, (100, 900), tmp_path)
+    assert g > 200 and r < 60 and b < 60
+    shutil.rmtree(title)
+    assert cli.main(["render", "shown", "--dry-run"]) == 2
+    err = capsys.readouterr().err
+    assert "no slide component 'title'" in err and "Traceback" not in err

@@ -8,10 +8,10 @@ import shutil
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
-from ..video.overlays import Card
+from ..video.overlays import Slide
 from ..video.render import View, Zoom
 
-FORMAT = 1  # raise when an older showrunner's recordings can no longer be read
+FORMAT = 2  # raise when an older showrunner's recordings can no longer be read
 RAW = "raw.mp4"
 DATA = "recording.json"
 
@@ -36,7 +36,7 @@ class Recording:
     trim_start: float  # where the finished video begins
     end: float
     lines: list[Line]  # in NARRATION order
-    cards: list[Card] = field(default_factory=list)
+    slides: list[Slide] = field(default_factory=list)
     zooms: list[Zoom] = field(default_factory=list)
     captions: bool = True
     theme: str = "default"
@@ -93,7 +93,7 @@ def load(folder: Path) -> Recording:
         raw=folder / data.pop("raw"),
         lines=[Line(**{**x, "audio": folder / x["audio"] if x["audio"] else None})
                for x in data.pop("lines")],
-        cards=[Card(**x) for x in data.pop("cards")],
+        slides=[Slide(**x) for x in data.pop("slides")],
         zooms=[Zoom(**{**x, "view": View(**x["view"])}) for x in data.pop("zooms")],
         colors=tuple(data.pop("colors")), **data)
     for file in (recording.raw, *(x.audio for x in recording.lines if x.audio)):

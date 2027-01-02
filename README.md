@@ -90,7 +90,7 @@ A demo defines:
 - `DEMO`: `base_url`, `voice` (`"pr"` or `"client"`), and optionally `auth`, `signed_in_selector`, `allow_remote`, `theme` and `captions` (on by default; `False` turns them off);
 - optionally, `setup(demo)` and `teardown(demo)`.
 
-Inside `run`, `demo.zoom(locator)` and `demo.zoom_out()` move the camera, and `demo.title("Heading", "Subtitle")` shows a full-screen card.
+Inside `run`, `demo.zoom(locator)` and `demo.zoom_out()` move the camera, and `demo.title("Heading", "Subtitle")` shows a full-screen card. The card is one kind of slide: `demo.slide("title", heading="Heading", subtitle="Subtitle")` does the same. Both take `seconds=` (2.5 unless set), or `key=` to speak a narration line over the slide.
 
 See [`showrunner/skill/example_demo.py`](showrunner/skill/example_demo.py), and [`showrunner/skill/SKILL.md`](showrunner/skill/SKILL.md) for the full rules.
 
@@ -125,12 +125,35 @@ The ring and pulse only take their colors from the theme (`--accent`, or `--ring
 | `app/` | `showrunner app`: finds the videos, and makes thumbnails |
 | `recording/` | runs a demo in the browser, captures it and generates the narration |
 | `video/` | builds the mp4: zooms, title cards, captions, animations, audio; also the `check` script |
+| `components/` | the kinds of slide, a folder each |
 | `themes/` | theme loading and the live editor |
 | `ui/` | the built page for the app and the theme editor; don't edit it, see below |
 | `example/` | the sample site used by `selftest` and the tests |
 | `skill/` | the Claude Code skill and its example demo |
 
 `tests/` has the same layout.
+
+To add a kind of slide, add a folder to `components/`; nothing else changes. `settings.toml` lists its settings:
+
+```toml
+[items]
+type = "a list"   # or "text", "number", "true or false", "a dict"
+                  # required, as it has no default
+[heading]
+type = "text"
+default = ""
+```
+
+`component.html` uses them in `${ }`, which holds any JavaScript expression. Values are escaped, dicts keep the order the demo wrote them in, and ``html`...` `` makes markup inside an expression:
+
+```html
+<div id="o" class="card">
+  <h1>${heading}</h1>
+  ${items.map((item, i) => html`<p style="animation-delay: ${i * 0.5}s">${item}</p>`)}
+</div>
+```
+
+`component.css` loads before the theme's CSS, so use the theme's variables and let themes override it. Movement has to be CSS animations. A kept recording stores only a slide's settings, so after changing a component, `showrunner render` is enough to see it. More in [`components/__init__.py`](showrunner/components/__init__.py).
 
 The app and the theme editor are one React page using [Astryx](https://astryx.atmeta.com), in `ui/` at the top of the repo, with a folder for each screen in `ui/src/`. The server's `/config` says which one to show. You only need Node to change it:
 

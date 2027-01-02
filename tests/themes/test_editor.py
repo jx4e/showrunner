@@ -6,7 +6,9 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from showrunner import cli, paths
-from showrunner.themes.editor import DEFAULTS, read_variables, serve_editor, set_variable
+from showrunner.components.component import find_component
+from showrunner.themes.editor import (DEFAULTS, SAMPLES, read_variables, serve_editor,
+                                      set_variable)
 from showrunner.themes.theme import Theme, ThemeError, create_theme, find_theme
 
 
@@ -234,3 +236,13 @@ def test_default_theme_cannot_be_edited(capsys):
             pass
     assert cli.main(["theme", "edit", "default", "--no-open"]) == 2
     assert "Traceback" not in capsys.readouterr().err
+
+
+def test_preview_has_the_same_card_as_a_video(page):
+    shown = page.frame_locator("iframe").locator(".card").evaluate("""card => {
+        for (const x of card.children) x.removeAttribute('id');
+        return card.outerHTML;
+    }""")
+    title = find_component("title")
+    text = {name: SAMPLES[name] for name in title.settings}
+    assert shown == title.fill(page, text).strip()

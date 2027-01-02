@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from . import paths
+from .components.component import ComponentError
 from .recording import runner, voiceover
 from .recording.demo import AuthExpired, DevServerDown, NarrationError, RemoteURLRefused
 from .recording.saved import RecordingError
@@ -19,7 +20,8 @@ from .video.rebuild import rebuild
 from .web import ServerError
 
 KNOWN_ERRORS = (NarrationError, AuthExpired, RemoteURLRefused, DevServerDown,
-                voiceover.MissingSettings, themes.ThemeError, RecordingError, ServerError)
+                voiceover.MissingSettings, themes.ThemeError, ComponentError, RecordingError,
+                ServerError)
 
 
 def _demo_path(name_or_path: str) -> Path:

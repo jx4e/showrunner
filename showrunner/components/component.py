@@ -1,0 +1,83 @@
+"""Finding a slide component, checking the settings a demo gives it, and filling in its HTML."""
+import json
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+from playwright.sync_api import Error, Page
+
+COMPONENTS_DIR = Path(__file__).parent
+FILL_JS = Path(__file__).with_name("fill.js")
+TYPES: dict[str, tuple[type, ...]] = {
+    "text": (str,), "number": (int, float), "true or false": (bool,), "a list": (list,),
+    "a dict": (dict,)}
+
+
+class ComponentError(Exception):
+    """A slide names an unknown component, or its settings don't fit."""
+
+
+@dataclass(frozen=True)
+class Component:
+    name: str
+    settings: dict[str, dict]  # as in settings.toml: name -> type and, unless required, default
+
+    @property
+    def html(self) -> Path:
+        return COMPONENTS_DIR / self.name / "component.html"
+
+    @property
+    def css(self) -> Path:
+        return COMPONENTS_DIR / self.name / "component.css"
+
+    def check(self, given: dict) -> dict:
+        """`given` as the plain data that a kept recording can hold, if it fits the settings."""
+        valid = ", ".join(self.settings)
+        checked = {}
+        for name, value in given.items():
+            if name not in self.settings:
+                raise ComponentError(f"{self.name!r} slide has no setting {name!r}; "
+                                     f"choose from: {valid}")
+            kind = self.settings[name]["type"]
+            try:
+                plain = json.loads(json.dumps(value, allow_nan=False))
+            except (TypeError, ValueError):
+                plain = None
+            if not isinstance(plain, TYPES[kind]) or (kind == "number" and isinstance(plain, bool)):
+                inside = (" made only of plain text, numbers, lists and dicts"
+                          if kind in ("a list", "a dict") else "")
+                raise ComponentError(f"{self.name!r} slide: {name} must be {kind}{inside}, "
+                                     f"got {value!r}")
+            checked[name] = plain
+        missing = [name for name, setting in self.settings.items()
+                   if "default" not in setting and name not in given]
+        if missing:
+            raise ComponentError(f"{self.name!r} slide needs {', '.join(missing)}; "
+                                 f"its settings are: {valid}")
+        return checked
+
+    def fill(self, page: Page, given: dict) -> str:
+        """The slide's HTML. Any `page` will do: it only lends its JavaScript."""
+        defaults = {name: x["default"] for name, x in self.settings.items() if "default" in x}
+        source = self.html.read_text(encoding="utf-8")
+        try:
+            settings = {name: _in_pairs(x) for name, x in (defaults | self.check(given)).items()}
+            return page.evaluate(FILL_JS.read_text(), [source, settings])
+        except Error as e:
+            raise ComponentError(f"{self.html} can't be filled in: "
+                                 f"{e.message.splitlines()[0]}") from e
+
+
+def _in_pairs(value):
+    """`value` with its dicts written as fill.js reads them, which keeps their order."""
+    if isinstance(value, dict):
+        return {"pairs": [[key, _in_pairs(x)] for key, x in value.items()]}
+    return [_in_pairs(x) for x in value] if isinstance(value, list) else value
+
+
+def find_component(name: str) -> Component:
+    names = sorted(x.parent.name for x in COMPONENTS_DIR.glob("*/settings.toml"))
+    if name not in names:
+        raise ComponentError(f"no slide component {name!r}; choose from: {', '.join(names)}")
+    with (COMPONENTS_DIR / name / "settings.toml").open("rb") as f:
+        return Component(name, tomllib.load(f))

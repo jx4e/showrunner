@@ -1,0 +1,8 @@
+.card h1 {
+  font-family: var(--heading-font); font-size: var(--heading-size); font-weight: var(--heading-weight);
+  color: var(--heading-color); line-height: 1.1; letter-spacing: -.02em; margin: 0;
+}
+.card p {
+  font-family: var(--subtitle-font); font-size: var(--subtitle-size); font-weight: var(--subtitle-weight);
+  color: var(--subtitle-color); margin: 28px 0 0;
+}
