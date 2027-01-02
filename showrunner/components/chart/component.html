@@ -8,7 +8,9 @@
                       : 'use fewer, such as one a week instead of one a day'));
 
   // Each value is shown as it is written, and the number in it is what gets drawn. What is around
-  // the number has to match, or $900K would be drawn larger than $1M.
+  // the number has to match, or $900K would be drawn larger than $1M. A dash is a minus, as in
+  // "CHF-500", unless it joins two letters, as in "pre-tax 500".
+  const signs = /(?<!\p{L})[-−–+]|[-−–+](?!\p{L})/u;
   const parts = given.map((value, i) => {
     const text = typeof value === 'number' ? String(value) : value;
     const [, before, digits, after] = (typeof text === 'string' && text.trim().match(
@@ -17,13 +19,15 @@
       refuse(`"${names[i]}" must be one number, such as 1234 or "$1,234.50", `
              + `got ${JSON.stringify(value)}`);
     if (typeof value === 'number') return { text, amount: value, around: '' };
-    const sign = before.match(/(?<!\p{L})[-−–+]/u)?.[0];
+    const sign = before.match(signs)?.[0];
     return { text: text.trim(), digits, negative: !!sign && sign !== '+',
-             around: before.replace(sign, '').trim() + '0' + after.trim() };
+             around: before.replace(signs, '').trim() + '0' + after.trim() };
   });
   const around = parts.map((x) => x.around || '0'), odd = around.findIndex((x) => x !== around[0]);
   if (odd > 0) refuse(`"${parts[0].text}" and "${parts[odd].text}" are written differently, so `
-                      + "they can't be compared; use the same unit and symbols in every value");
+                      + "they can't be compared; use the same unit and symbols in every value, or "
+                      + 'give only the numbers, all in one unit, and put the unit in the heading, '
+                      + 'such as "Hours per export"');
 
   // All the numbers, with `point` before the decimals, or nothing if one can't be read like that.
   const read = (point) => {
@@ -46,8 +50,15 @@
   if (unsure >= 0) refuse(`"${parts[unsure].text}" could mean thousands or decimals; write it `
                           + 'without the point, or with one or two decimals');
 
+  // All values have the same size, so one that is too long would make them all hard to read. At 9.6
+  // they would get smaller than the captions. A word in a name is never split.
   const widest = Math.max(...parts.map((x) => ems(x.text)));
-  if (widest > 16) refuse('a value is too long to read on a chart; shorten it, such as "$1.2M"');
+  const long = parts.find((x) => ems(x.text) > 9.6);
+  if (long) refuse(`"${long.text}" is too long to read on a chart; ` + (long.amount === undefined
+    ? 'shorten it, such as "$1.2M", or put its unit in the heading'
+    : 'round it and write it as text, such as "33.3"'));
+  const word = Math.max(...names.flatMap((x) => x.split(' ')).map(ems));
+  if (word > 24) refuse('a name in values has a word that is too long for a chart; shorten it');
 
   // Heights and lengths are a % of the whole scale, which always has zero on it: with no axis to
   // say where it starts, anything else would make a small change look large.
@@ -74,13 +85,21 @@
     })}</div>`;
 
   // A line names as many of its points as there is room for side by side: all of them, or else the
-  // last, the first, the highest and the lowest. The first and last are half a name from the edges.
-  const room = Math.min(count, 6, Math.floor(1520 / (widest * 36 + 20)));
+  // highest, the lowest, the last and the first, in that order, as a peak with no value says
+  // nothing. `least` is the width, in %, that the longest value needs at 38px and the longest word
+  // at 30px. The first and last points are half a name from the edges.
+  const least = (Math.max(widest * 38, word * 30) + 20) / 15.2;
+  const room = Math.min(count, 6, Math.floor(100 / least));
   const across = amounts.map((_, i) => 50 / room + i * (100 - 100 / room) / (count - 1));
+  const outer = [count - 1, 0];
+  const where = (x) => outer.find((i) => amounts[i] === x) ?? amounts.indexOf(x);
   const named = [];
   for (const i of count <= room ? amounts.keys()
-       : [count - 1, 0, ...[Math.max, Math.min].map((f) => amounts.indexOf(f(...amounts)))])
-    if (named.every((j) => Math.abs(across[i] - across[j]) >= 100 / room - 0.01)) named.push(i);
+       : [where(Math.max(...amounts)), where(Math.min(...amounts)), ...outer])
+    if (named.every((j) => Math.abs(across[i] - across[j]) >= least)) named.push(i);
+  // The width each has, in %: up to the nearest other one.
+  const cell = Math.min(100 / room, ...named.flatMap((i) => named.filter((j) => j !== i)
+    .map((j) => Math.abs(across[i] - across[j]))));
 
   // A value goes above its point or below it, whichever is nearer once it is clear of the line,
   // but not across the zero line. 25% is more than its height.
@@ -90,7 +109,7 @@
     return along[i] + (along[i + 1] - along[i]) * (x - across[i]) / (across[i + 1] - across[i]);
   };
   const place = (i) => {
-    const half = Math.min(60, 1400 / room / widest) * ems(parts[i].text) / 2 / 15.2;
+    const half = Math.min(60, 14 * cell / widest) * ems(parts[i].text) / 2 / 15.2;
     const near = [along[i], ...along.filter((_, j) => Math.abs(across[j] - across[i]) < half),
                   height(Math.max(across[0], across[i] - half)),
                   height(Math.min(across[count - 1], across[i] + half))];
@@ -105,7 +124,8 @@
   const total = ends[count - 1], moment = (at) => (total ? at / total * 100 : 0).toFixed(3);
   const upTo = (at, x) => `${moment(at)}% { clip-path: inset(-20px ${100 - x}% -20px 0); } `;
   const points = across.map((x, i) => `${x},${100 - along[i]}`).join(' ');
-  return html`<div class="line" style="--room: ${room}; --ems: ${widest.toFixed(2)}">
+  return html`<div class="line" style="--cell: ${cell}; --ems: ${widest.toFixed(2)};
+                                --word: ${word.toFixed(2)}">
     <style>@keyframes chart-line { ${upTo(0, 0)}${starts.map((at, i) => i > 0
       && [upTo(at, across[i - 1]), upTo(ends[i], i < count - 1 ? across[i] : 105)])} }</style>
     <div class="plot ${amounts.some((x) => x >= 0) && 'over'} ${low < 0 && 'under'}">
@@ -119,6 +139,6 @@
         >${parts[i].text}</b>`)}
     </div>
     <div class="names">${named.map((i) => html`<span class="name" data-fits
-      style="margin-left: ${across[i] - 50 / room}%">${names[i]}</span>`)}</div>
+      style="margin-left: ${across[i] - cell / 2}%">${names[i]}</span>`)}</div>
   </div>`;
 })()}</div>

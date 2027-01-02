@@ -121,6 +121,15 @@ def test_bars_start_at_zero_whichever_way_they_go(at):
     assert -bars[1][0] == pytest.approx(2 * bars[0][1], abs=0.1)
 
 
+@pytest.mark.parametrize("values,negative", [
+    (["CHF-500", "CHF-200"], [True, True]), (["CHF−500", "CHF 200"], [True, False]),
+    (["USD-$500", "USD$200"], [True, False]), (["pre-tax -$500", "pre-tax $200"], [True, False])])
+def test_a_minus_after_letters_is_a_minus(at, values, negative):
+    bars = at("bar", dict(zip("ab", values)))(6, BARS)
+    assert [left < -1 for left, _ in bars] == negative
+    assert (bars[0][1] - bars[0][0]) / (bars[1][1] - bars[1][0]) == pytest.approx(2.5, abs=0.01)
+
+
 def test_a_tiny_bar_can_be_seen_but_a_zero_has_none(at):
     bars = at("bar", {"a": 10_000_000, "b": 1, "c": 0})(6, BARS)
     assert bars[1] == [0, 4] and bars[2] is None
@@ -152,7 +161,11 @@ def test_values_are_drawn_to_scale_and_shown_as_written(at, values, lengths):
     ({"a": "1.234", "b": "980"}, '"1.234" could mean thousands or decimals'),
     ({"a": "1,234.5", "b": "1.234,5"}, "not all written the same way"),
     ({"a": "1.2.3", "b": "2"}, "not all written the same way"),
+    ({"a": "3 hours", "b": "1 hour"}, 'put the unit in the heading, such as "Hours per export"'),
     ({"a": "1" * 30, "b": "2"}, "too long to read"),
+    ({"a": "$1,234,567,890.12 US", "b": "$2 US"}, 'shorten it, such as "$1.2M"'),
+    ({"a": 50, "b": 100 / 3}, 'round it and write it as text, such as "33.3"'),
+    ({"a" * 60: 1, "b": 2}, "a word that is too long"),
     ({"a": 1}, 'use the "number" slide'), ({}, "at least two")])
 def test_values_that_would_mislead_are_refused(browser, values, message):
     for kind in ("bar", "line"):
@@ -202,10 +215,49 @@ def test_a_line_has_zero_on_its_scale(at, values, heights):
 def test_a_long_line_names_its_ends_and_its_extremes(at):
     slide = at("line", MONTHS)
     assert slide(6, "document.querySelector('polyline').getAttribute('points')").count(",") == 12
-    # the highest and the lowest are too near the ends to have a name too
-    assert sorted(slide(6, TEXTS)) == ["42", "77"]
-    spread = {**MONTHS, "May": 99}
-    assert sorted(at("line", spread)(6, TEXTS)) == ["42", "77", "99"]
+    assert sorted(slide(6, TEXTS)) == ["39", "42", "77", "80"]
+
+
+@pytest.mark.parametrize("values,named", [
+    ([10, 95, 12, 14, 13, 15, 11], ["10", "11", "95"]),
+    # where there isn't room beside the peak or the dip, the end goes without
+    ([5] * 58 + [90, 7], ["5", "90"]), ([50, -90] + [60] * 58, ["-90", "60"]),
+    ([5] * 50 + [90] * 10, ["5", "90"])])
+def test_the_highest_and_lowest_of_a_long_line_are_named_first(at, values, named):
+    assert sorted(at("line", {str(i): x for i, x in enumerate(values)})(6, TEXTS)) == named
+
+
+@pytest.mark.parametrize("kind", ["bar", "line"])
+@pytest.mark.parametrize("values", [
+    {"Before": "-$1,234,567.89", "After": "$1,234,567.89"},
+    {str(i): "$1,234,567" for i in range(6)}, {str(i): i * 1000 % 7000 for i in range(8)}])
+def test_values_are_never_smaller_than_the_captions(at, kind, values):
+    sizes = at(kind, values)(6, """[...document.querySelectorAll('.value')].map(
+        x => parseFloat(getComputedStyle(x).fontSize))""")
+    assert min(sizes) >= 38
+
+
+@pytest.mark.parametrize("kind,names", [
+    ("line", ["Sales", "Support", "Manufacturing", "Design", "Legal", "People"]),
+    ("line", ["Retail", "Pharmaceuticals", "Energy", "Transport", "Media"]),
+    ("line", [f"{x} 2026" for x in ("July", "August", "September", "October", "November",
+                                    "December")]),
+    ("bar", ["Telecommunications", "Pharmaceuticals"])])
+@pytest.mark.parametrize("variables", ["", "--subtitle-size: 60px", "--font: Verdana"])
+def test_a_word_in_a_name_is_not_split(at, themed, kind, names, variables):
+    slide = at(kind, {x: 2 + i for i, x in enumerate(names)}, theme=themed(variables))
+    lines = slide(6, """[...document.querySelectorAll('.name')].flatMap(x => {
+        const text = x.firstChild, range = document.createRange();
+        return [...text.data.matchAll(/[^ ]+/g)].map(word => {
+            range.setStart(text, word.index); range.setEnd(text, word.index + word[0].length);
+            return range.getClientRects().length }) })""")
+    assert lines and set(lines) == {1}
+    assert not overlapping(slide(6, BOXES))
+
+
+def test_a_long_word_leaves_room_for_the_bars(browser, tmp_path):
+    with pytest.raises(ComponentError, match="doesn't fit"):
+        draw(browser, tmp_path, "bar", {"a" * 32: "$1,234,567.89", "b": "-$1,234,567.89"})
 
 
 @pytest.mark.parametrize("kind,values", [

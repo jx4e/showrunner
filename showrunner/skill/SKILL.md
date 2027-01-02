@@ -100,7 +100,9 @@ Visual helpers:
   - `slide("chart", key="result", type="bar", values={"Before": "$1,200", "After": "$300"}, heading="Monthly cost")`:
     `type="bar"` grows 2 to 8 bars one at a time; `type="line"` draws a line through 2 to 60 points, in order.
     Each value is shown exactly as written, so write it as text with its symbols and separators, and the same way in
-    every value: not `"$1.2M"` beside `"$900K"`. One series only. Each bar or point is a step. `heading` is optional.
+    every value: not `"$1.2M"` beside `"$900K"`. Put a unit that is a word in the heading and give only the numbers:
+    `heading="Hours per export"` with `"3"` and `"1"`, not `"3 hours"` and `"1 hour"`. Keep values short: round a
+    computed one and write it as text, such as `"33.3"`. One series only. Each bar or point is a step. `heading` is optional.
 
   A slide that builds up in steps spreads them over its line by itself. Set times only when one has to match a
   word: `steps=[None, None, 4]` puts the third 4 s after the slide starts and spreads the rest, and
@@ -118,7 +120,8 @@ bullet saying that it works. Use a slide only for what the app can't show:
 - how a few numbers compare, when the difference is the point: `chart`. Use `bar` for separate things, such as before and
   after or one per team, and `line` for one thing over time. One number is a `number`, and a chart the app
   already has is better shown in the app. Say what is measured in `heading`. Two to five bars read best. A line with more
-  than about six points names only some of them: its first, last, highest and lowest, where there is room. Both always
+  than about six points names only some of them: its highest and lowest, then its last and first where
+  there is room. Keep its names short, such as `Sep`: long words leave room for fewer. Both always
   include zero, so a small change looks small; don't try to make it look larger;
 - a recap of a demo with several parts: `bullets`.
 
