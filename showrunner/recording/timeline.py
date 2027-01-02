@@ -15,12 +15,16 @@ def describe(recording: Recording, edited: Edited) -> str:
     """Each narration line, then the slides and zooms that follow it, with the edits made.
 
     Lines, cuts and quiet waits are timed from the start of the recording, and the rest (`+`) from
-    the start of their line. Where cuts make the time in the video differ, that is added.
+    the start of their line. Where cuts or new wording make the time in the video differ, that is
+    added. A new length is "about" right if it is only worked out from the words.
     """
     spoken = {x.key: x for x in recording.lines}
-    captions = {x.key: x.text for x in edited.recording.lines}
+    now = {x.key: x for x in edited.recording.lines}
     zero, clock = recording.trim_start, edited.clock
     spans = [*((zero + a, f"cut until {b:.2f}, {b - a:.2f} s") for a, b in edited.cuts),
+             *((a, f"pause taken out until {b - zero:.2f}, {b - a:.2f} s")
+               for a, b in edited.shortened),
+             *((at, f"picture held for {seconds:.2f} s") for at, seconds in clock.holds),
              *((a, f"quiet until {b - zero:.2f}, {b - a:.2f} s{_left(clock, a, b)}")
                for a, b in quiet_waits(recording))]
     out = []
@@ -34,8 +38,13 @@ def describe(recording: Recording, edited: Edited) -> str:
             line = spoken[name]
             out.append(f"{start - zero:7.2f}  {name}: {_json(line.text)}, {line.duration:.2f} s"
                        + _in_video(clock, zero, start, start + line.duration))
-            if captions[name] != line.text:
-                out.append(f"{'':9}caption: {_json(captions[name])} [edited]")
+            wording, length = edited.narration.get(name, line.text), now[name].duration
+            if wording != line.text or length != line.duration:
+                about = "about " if line.audio and not now[name].audio else ""
+                out.append(f"{'':9}narration: {_json(wording)}, {about}{length:.2f} s "
+                           + ("[edited]" if wording != line.text else "[spoken again]"))
+            if now[name].text != wording:
+                out.append(f"{'':9}caption: {_json(now[name].text)} [edited]")
         elif rows:
             out.append(f"{start - zero:7.2f}  {START}")
         out += [text for _, text in sorted(rows, key=lambda x: x[0])]
@@ -68,7 +77,7 @@ def _end(item: Slide | Zoom) -> float:
 
 
 def _in_video(clock: Clock, zero: float, start: float, end: float) -> str:
-    """Where a line is once the cuts are made, if that isn't where it was."""
+    """Where a line is once the edits are made, if that isn't where it was."""
     span = clock.span(start, end)
     if span is None:
         return " [cut]"
@@ -76,11 +85,13 @@ def _in_video(clock: Clock, zero: float, start: float, end: float) -> str:
 
 
 def _left(clock: Clock, start: float, end: float) -> str:
-    """What the cuts leave of a slide, a zoom's movement or a wait."""
+    """What the edits make of the length of a slide, a zoom's movement or a wait."""
     removed = clock.removed(start, end)
     if not removed:
         return ""
-    return f" [{end - start - removed:.2f} s left]" if clock.span(start, end) else " [cut]"
+    if clock.span(start, end) is None:
+        return " [cut]"
+    return f" [{end - start - removed:.2f} s {'left' if removed > 0 else 'in the video'}]"
 
 
 def _details(part: Part) -> str:

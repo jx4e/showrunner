@@ -7,7 +7,8 @@ They are in one optional file beside the demo's script, <name>.edits.json:
       "slides": {"(start)/slide1": {"component": "title", "settings": {"heading": "Hi"}}},
       "zooms": {"count/zoom1": {"offset": 1.5, "scale": 1.5}, "count/zoom2": {"remove": true}},
       "add_zooms": [{"line": "name", "offset": 0.5, "scale": 2, "x": 300, "y": 200}],
-      "cuts": [{"from": 6.5, "to": 14}]
+      "cuts": [{"from": 6.5, "to": 14}],
+      "narration": {"name": "Type your name."}
     }
 
 A position is a narration line and an `offset` in seconds from its start, as the next recording's
@@ -18,6 +19,9 @@ stands for the time before the first line.
 Only cuts are absolute times, as they can start and end anywhere. They are the recording's own, as
 `showrunner timeline` prints them, whatever else is cut, so no cut changes the numbers of another
 or an offset. video/clock.py works out what they do to the video.
+
+Narration is what is said, and the caption too unless that has an edit of its own. pacing.py makes
+room for it, which needs the length of the new audio: see reword.py.
 
 `load` refuses a file with anything wrong in it, which needs no recording. `apply` skips an edit
 that is fine in itself but has nothing to act on in this recording, and says so.
@@ -34,6 +38,8 @@ from ..components.steps import check_set_times, fit
 from ..video.clock import FPS, FRAME, Clock, whole_frames
 from ..video.overlays import FADE, Slide
 from ..video.render import HEIGHT, WIDTH, View, Zoom
+from .pacing import pace
+from .reword import Row, Voices, spoken_again
 from .saved import Recording
 
 START = "(start)"
@@ -60,6 +66,7 @@ class Edits:
     zooms: dict[str, dict] = field(default_factory=dict)
     add_zooms: list[dict] = field(default_factory=list)
     cuts: list[dict] = field(default_factory=list)
+    narration: dict[str, str] = field(default_factory=dict)  # by narration key
 
 
 @dataclass(frozen=True)
@@ -73,11 +80,14 @@ class Part:
 
 @dataclass(frozen=True)
 class Edited:
-    recording: Recording  # with the recording's own times, as if nothing was cut
+    recording: Recording  # with its own times, as if nothing was cut; lines have their new length
     parts: list[Part]  # including removed ones
     skipped: list[str]
     cuts: list[tuple[float, float]]  # in order, in seconds from the start of the recording
-    clock: Clock  # makes the cuts
+    clock: Clock  # makes the cuts, and room for the new narration
+    narration: dict[str, str] = field(default_factory=dict)  # the new wording, by key
+    shortened: list[tuple[float, float]] = field(default_factory=list)  # on the capture clock
+    warnings: list[str] = field(default_factory=list)  # edits that were made, but may look wrong
 
 
 def file_for(script: Path) -> Path:
@@ -117,7 +127,8 @@ def _check_characters(data: object) -> None:
 
 
 def _check(path: Path, data: object) -> Edits:
-    data = _object(data, "the file", ("captions", "slides", "zooms", "add_zooms", "cuts"))
+    data = _object(data, "the file", ("captions", "slides", "zooms", "add_zooms", "cuts",
+                                     "narration"))
     captions = _object(data.get("captions", {}), "captions")
     for key, text in captions.items():
         if not isinstance(text, str):
@@ -146,7 +157,12 @@ def _check(path: Path, data: object) -> Edits:
         _check_zoom(where, edit)
     cuts = data.get("cuts", [])
     _check_cuts(cuts)
-    return Edits(path, captions, slides, zooms, add_zooms, cuts)
+    narration = _object(data.get("narration", {}), "narration")
+    for key, text in narration.items():
+        if not isinstance(text, str) or not text.strip():
+            raise EditsError(f"narration: {key!r} must be the words to say, got {text!r}; "
+                             "to remove a line, cut it")
+    return Edits(path, captions, slides, zooms, add_zooms, cuts, narration)
 
 
 def _object(value: object, where: str, fields: tuple[str, ...] | None = None) -> dict:
@@ -354,12 +370,30 @@ def _make_cut(start: float, end: float, recording: Recording, clock: Clock) -> C
     return longer
 
 
-def apply(recording: Recording, edits: Edits) -> Edited:
-    """Make the edits to a copy of `recording`. Skipped ones leave things as recorded."""
+def to_speak(recording: Recording, edits: Edits) -> list[Row]:
+    """The lines that need other audio than the recording has. One that is cut out doesn't."""
+    clock = apply(recording, edits).clock
+    heard = {x.key for x in recording.lines if clock.span(x.start, x.start + x.duration)}
+    rows = spoken_again([(x.key, x.text) for x in recording.lines], edits.narration)
+    return [x for x in rows if x[0] in heard]
+
+
+def apply(recording: Recording, edits: Edits, voices: Voices | None = None) -> Edited:
+    """Make the edits to a copy of `recording`. Skipped ones leave things as recorded.
+
+    `voices` has the audio and length of each line to speak again. Without it, lines keep theirs.
+    """
     spans, parts, skipped = sections(recording), _find_parts(recording), []
     lines = {x.key: x for x in recording.lines}
     added = []
 
+    narration = {}
+    for key, text in edits.narration.items():
+        if key not in lines:
+            skipped.append(f"narration {key!r}: there is no narration line {key!r}")
+        else:
+            narration[key] = text
+            lines[key] = replace(lines[key], text=text)
     for key, text in edits.captions.items():
         if key not in lines:
             skipped.append(f"caption {key!r}: there is no narration line {key!r}")
@@ -415,17 +449,21 @@ def apply(recording: Recording, edits: Edits) -> Edited:
     if any(x.change for x in everything if isinstance(x.item, Zoom)):
         zooms = _in_sequence([x.item for x in everything
                               if isinstance(x.item, Zoom) and x.change != "removed"], slides)
-    return Edited(replace(recording, lines=list(lines.values()), slides=slides, zooms=zooms),
-                  everything, skipped, sorted(cuts), clock)
+    result = replace(recording, lines=list(lines.values()), slides=slides, zooms=zooms)
+    paced = pace(result, voices or {}, clock)
+    return Edited(replace(result, lines=paced.lines), everything, skipped, sorted(cuts),
+                  paced.clock, narration, paced.shortened, paced.warnings)
 
 
 def warn(result: Edited, edits: Edits) -> None:
     for what in result.skipped:
         print(f"showrunner: warning: skipped an edit in {edits.path}: {what}", file=sys.stderr)
+    for what in result.warnings:
+        print(f"showrunner: warning: {what}", file=sys.stderr)
 
 
-def edited(recording: Recording, edits: Edits) -> Edited:
+def edited(recording: Recording, edits: Edits, voices: Voices | None = None) -> Edited:
     """What to build the video from. Edits that had to be skipped are reported on stderr."""
-    result = apply(recording, edits)
+    result = apply(recording, edits, voices)
     warn(result, edits)
     return result

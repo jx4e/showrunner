@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 from . import paths
 from .components.component import ComponentError
-from .recording import edits, runner, voiceover
+from .recording import edits, reword, runner, voiceover
 from .recording.demo import AuthExpired, DevServerDown, NarrationError, RemoteURLRefused
 from .recording.saved import RecordingError
 from .recording.timeline import describe
@@ -21,7 +21,7 @@ from .web import ServerError
 
 KNOWN_ERRORS = (NarrationError, AuthExpired, RemoteURLRefused, DevServerDown,
                 voiceover.MissingSettings, themes.ThemeError, ComponentError, RecordingError,
-                edits.EditsError, ServerError)
+                edits.EditsError, ServerError, reword.NeedsGoAhead, reword.VoiceFailed)
 
 
 def _demo_path(name_or_path: str) -> Path:
@@ -37,11 +37,24 @@ def _resolve_demo(name_or_path: str) -> Path:
     return path
 
 
-def _uncached_chars(module) -> int:
+def _check_cost(module, changes: edits.Edits, allowed: int) -> int:
+    """How many characters a real recording will generate.
+
+    `record` is the go-ahead for the script's own lines. New wording in the edits file costs extra,
+    and its audio is spoken as well as the script's, so that needs one of its own.
+    """
     preset = voiceover.PRESETS[module.DEMO.get("voice", "pr")]
-    return sum(len(text) for _, text, prev_t, next_t
-               in voiceover.narration_neighbours(list(module.NARRATION))
-               if not voiceover.cache_path(text, prev_t, next_t, preset).exists())
+    own = reword.missing(list(voiceover.narration_neighbours(list(module.NARRATION))), preset)
+    new = reword.missing(reword.spoken_again(module.NARRATION, changes.narration), preset)
+    if new:
+        script = f", on top of {reword.characters(own)} for the script's own lines" if own else ""
+        reword.check_allowed(
+            [*own, *new], preset, allowed,
+            f"the new wording in {changes.path} needs {reword.cost(new, changes.narration)}"
+            f"{script}. It is cheaper to put it in the script's NARRATION instead")
+    elif own:  # fully cached demos need no key
+        voiceover.require_settings(preset)
+    return reword.characters([*own, *new])
 
 
 def cmd_record(args) -> int:
@@ -50,10 +63,9 @@ def cmd_record(args) -> int:
     out_dir = paths.MEDIA_DIR / "demos" / demo_path.stem
     chars = None
     if not dry_run:
-        module = runner.load_demo(demo_path)
-        chars = _uncached_chars(module)
-        if chars:  # fully cached demos need no key; check before old output is deleted
-            voiceover.require_settings(voiceover.PRESETS[module.DEMO.get("voice", "pr")])
+        changes = edits.load(edits.file_for(demo_path))
+        # before the old output is deleted
+        chars = _check_cost(runner.load_demo(demo_path), changes, args.generate)
     out = runner.record(demo_path, out_dir, dry_run=dry_run)
     print(out)
     if chars is not None:
@@ -64,8 +76,11 @@ def cmd_record(args) -> int:
 def cmd_render(args) -> int:
     script = _demo_path(args.demo).resolve()  # it isn't needed, but its edits are beside it
     changes = edits.load(edits.file_for(script))
-    print(rebuild(paths.MEDIA_DIR / "demos" / script.stem, script.stem, args.dry_run, changes,
-                  args.theme))
+    out, generated = rebuild(paths.MEDIA_DIR / "demos" / script.stem, script.stem, args.dry_run,
+                             changes, args.theme, args.generate)
+    print(out)
+    if generated:
+        print(f"characters generated: {generated}")
     return 0
 
 
@@ -73,8 +88,12 @@ def cmd_timeline(args) -> int:
     script = _demo_path(args.demo).resolve()
     changes = edits.load(edits.file_for(script))
     recording = load_kept(paths.MEDIA_DIR / "demos" / script.stem, script.stem, args.dry_run)
-    result = edits.apply(recording, changes)
+    rows, preset = edits.to_speak(recording, changes), voiceover.Preset(*recording.voice)
+    voices = reword.estimate(rows, changes.narration, None if args.dry_run else preset)
+    result = edits.apply(recording, changes, voices)
     print(describe(recording, result))
+    if not args.dry_run and (new := reword.missing(rows, preset)):
+        print(f"to generate: {reword.cost(new, changes.narration)}")
     edits.warn(result, changes)
     return 0
 
@@ -312,16 +331,23 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("credits", help="remaining ElevenLabs characters")
     p.set_defaults(fn=cmd_credits)
 
+    def add_generate(p) -> None:
+        p.add_argument("--generate", type=int, default=0, metavar="N",
+                       help="go ahead and generate new wording in the edits file, for up to N "
+                       "ElevenLabs characters; without it, you are told how many it needs")
+
     p = sub.add_parser("record", help="record a demo to mp4")
     p.add_argument("demo", help="demo name (~/.showrunner/demos/<name>.py) or path")
     p.add_argument("--dry-run", action="store_true",
                    help="no ElevenLabs calls; silent estimated timing")
+    add_generate(p)
     p.set_defaults(fn=cmd_record)
 
     p = sub.add_parser("render", help="rebuild a demo's mp4 from its last recording")
     p.add_argument("demo", help="demo name or path, as for record; the script isn't run")
     p.add_argument("--dry-run", action="store_true", help="rebuild the dry run's video")
     p.add_argument("--theme", help="default: the theme it was recorded with")
+    add_generate(p)
     p.set_defaults(fn=cmd_render)
 
     p = sub.add_parser("timeline", help="list what you can edit in a demo's last recording")

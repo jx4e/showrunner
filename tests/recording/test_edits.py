@@ -67,6 +67,13 @@ def test_changes_only_what_is_asked(tmp_path):
     assert recording == made()
 
 
+def test_new_narration_changes_the_caption_unless_that_has_its_own_edit(tmp_path):
+    result = apply(made(), edit(tmp_path, narration={"a": "New.", "b": "Newer."},
+                                captions={"b": "Shown."}))
+    assert [x.text for x in result.recording.lines] == ["New.", "Shown.", "Gamma."]
+    assert result.narration == {"a": "New.", "b": "Newer."} and not result.skipped
+
+
 def test_zooms_can_be_added_removed_moved_and_retimed(tmp_path):
     result = apply(made(), edit(
         tmp_path,
@@ -149,6 +156,7 @@ def test_any_edits_leave_zooms_that_can_be_played(tmp_path):
 
 @pytest.mark.parametrize("content,name,missing", [
     (dict(captions={"gone": "x"}), "caption 'gone'", "no narration line 'gone'"),
+    (dict(narration={"gone": "x"}), "narration 'gone'", "no narration line 'gone'"),
     (dict(slides={"b/slide1": {"component": "title", "settings": {"heading": "x"}}}),
      "slide 'b/slide1'", "'b' has no slide1"),
     (dict(zooms={"gone/zoom1": {"remove": True}}), "zoom 'gone/zoom1'",
@@ -256,6 +264,8 @@ TITLE = '"component": "title"'
     ('{"cuts": [{"from": 2, "to": 2.01}]}', "shorter than a frame"),
     ('{"cuts": [{"from": 5, "to": 9}, {"from": 1, "to": 2}, {"from": 3, "to": 6}]}',
      "cuts number 3 and 1 overlap; write them as one, from 3 to 9"),
+    ('{"narration": {"a": 5}}', "narration: 'a' must be the words to say"),
+    ('{"narration": {"a": " "}}', "to remove a line, cut it"),
 ])
 def test_refuses_a_file_with_a_mistake_in_it(tmp_path, text, message):
     path = tmp_path / "shown.edits.json"

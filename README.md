@@ -71,10 +71,11 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
 - `selftest`: dry-runs the bundled example.
 - `login <profile> <url>`: opens a browser window. Sign in, then press Enter, and the session is saved. Reference it from a demo with `DEMO["auth"] = "<profile>"`.
 - `snapshot <profile|-> <url>`: prints the page's accessibility tree, for picking selectors, and saves a screenshot.
-- `record <name-or-path> [--dry-run]`: a bare name means `~/.showrunner/demos/<name>.py`.
+- `record <name-or-path> [--dry-run] [--generate N]`: a bare name means `~/.showrunner/demos/<name>.py`.
   - **Dry-run first.** A real run prints how many characters were newly generated.
   - `SHOWRUNNER_DRY_RUN=1` also forces a dry run.
-- `render <name-or-path> [--dry-run] [--theme NAME]`: rebuilds the mp4 from the last recording, replacing it. Doesn't need your app, its dev server or the demo script, and costs no credits.
+  - `--generate` is only needed for [new wording](#new-wording) in the edits file.
+- `render <name-or-path> [--dry-run] [--theme NAME] [--generate N]`: rebuilds the mp4 from the last recording, replacing it. Doesn't need your app, its dev server or the demo script. It costs no credits, except for [new wording](#new-wording): then it stops and says how many characters that needs, and `--generate N` lets it generate up to that many.
   - `--dry-run` rebuilds the dry run's video.
   - `--theme` tries another look on the title cards, captions, highlight ring and click pulse. Without it, the theme it was recorded with is used, including any edits you've made to it since.
   - In a recording made by an older showrunner, the ring and pulse are part of the footage. If the theme changes their color, `render` warns you that you need to record again to see it.
@@ -119,7 +120,7 @@ See [`showrunner/skill/example_demo.py`](showrunner/skill/example_demo.py), and 
 
 ## Edits
 
-You can change a slide's text or the timing of its steps, a caption's wording or a zoom, and cut out slow waits, without touching the demo script or recording again. Write the changes in `~/.showrunner/demos/<name>.edits.json`, beside the script, then run `showrunner render <name>` (with `--dry-run` for the dry run's video). Both `render` and `record` apply the file, to dry and real videos alike. The kept recording isn't changed, so deleting an edit undoes it.
+You can change what is said, a slide's text or the timing of its steps, a caption's wording or a zoom, and cut out slow waits, without touching the demo script or recording again. Write the changes in `~/.showrunner/demos/<name>.edits.json`, beside the script, then run `showrunner render <name>` (with `--dry-run` for the dry run's video). Both `render` and `record` apply the file, to dry and real videos alike. The kept recording isn't changed, so deleting an edit undoes it.
 
 `showrunner timeline <name>` prints what there is to edit. Lines are timed from the start of the video, and the slides and zooms under each from the start of their line:
 
@@ -142,7 +143,8 @@ An edits file can have any of these:
   "slides": {"(start)/slide1": {"component": "title", "settings": {"heading": "Counting clicks"}}},
   "zooms": {"count/zoom1": {"offset": 1.5, "scale": 1.5}},
   "add_zooms": [{"line": "name", "offset": 0.5, "scale": 2, "x": 300, "y": 200}],
-  "cuts": [{"from": 9, "to": 14.5}]
+  "cuts": [{"from": 9, "to": 14.5}],
+  "narration": {"name": "Type your name."}
 }
 ```
 
@@ -156,6 +158,7 @@ An edits file can have any of these:
 - **`add_zooms`** takes the same, and needs `line` and `scale`. `seconds` is 0.7 unless set. The camera stays there until the next zoom or slide, so add one with `"scale": 1` to go back out.
 
 - **`cuts`** takes sections out of the video, each `from` one time `to` another. See [Cuts](#cuts).
+- **`narration`** changes what is said, and the caption with it unless `captions` has that line too. See [New wording](#new-wording).
 
 Every slide returns the camera to the whole page. If a zoom starts while another is still moving, it takes over from where that one got to.
 
@@ -176,6 +179,30 @@ Give the times as `timeline` prints them, in seconds. They are always the record
 Cuts that overlap or are backwards are a mistake in the file, and stop the command. One that goes past the end of the recording, or would leave nothing, is skipped with a warning.
 
 Because they are times, cuts don't move when you record again, and a dry run's times are not the real video's. So make them last. `record` still makes the cuts in the file, and reminds you to check them.
+
+### New wording
+
+Write the new words under `narration`, by the line's key. The audio is new, so a real video costs ElevenLabs credits, and **nothing is generated until you have seen how many**:
+
+```
+$ showrunner render counter
+showrunner: the new wording needs 68 characters of your ElevenLabs credits ('name' 15; 'count' 37, 'done' 16 beside the new wording, spoken again to keep the tone the same). Nothing was generated or changed. `showrunner credits` shows how many you have left. To go ahead, run the same command with --generate 68
+```
+
+- Each line is generated with the words of the lines before and after it, so those two are spoken again too. Lines that are cut out aren't.
+- `--generate 68` allows up to 68 characters. If it turns out to need more, it stops again. Audio that is already cached costs nothing and needs no `--generate`.
+- `timeline` shows the same cost, the new wording with its length, and where each line is in the video. Until the audio exists, the length is worked out from the number of words and marked `about`.
+- With `--dry-run`, nothing is ever generated and all new lengths are worked out like that.
+- If generating fails, the last video and the recording stay as they were, and lines that did get generated are kept in the cache.
+- Deleting the edit brings back the recorded line for free.
+
+The rest of the video makes room for the new length, and stays in step:
+
+- **A shorter line** leaves a pause, which is taken out where nothing on screen moves. Clicks, typing, zooms, rings and a slide's own movement all stay, so a pause with something moving in it stays too. A blinking text cursor doesn't count.
+- **A longer line** first runs on into the quiet time after it, up to a quarter of a second before the next line or slide. If that isn't enough, the picture is held still until the line is over, on the last moment before then when nothing moves. A slide that the line is spoken over simply stays for longer.
+- **If the picture is held for more than 3 seconds**, you get a warning. That is about eight words with not even the cursor moving, and looks as if the video has stopped. The limit is half a second if something was moving all along, such as a spinner. Use fewer words, or put the new ones in the demo script and record again.
+
+`record` applies the edit too, but speaks the script's own line as well, so that deleting the edit still works. If you are recording again anyway, it is cheaper to change `NARRATION` in the script and delete the edit. New wording needs a recording that says which voice it used: one made by an older showrunner has to be recorded again first.
 
 ## Themes
 
@@ -214,8 +241,8 @@ The ring and pulse only take their colors from the theme (`--accent`, or `--ring
 | `cli.py`, `paths.py` | the commands, and where files are kept |
 | `web.py` | the local web server under the app |
 | `app/` | `showrunner app`: its addresses, the videos with their thumbnails, and the list of themes |
-| `recording/` | runs a demo in the browser, captures it and generates the narration; also keeps the recording and applies edits to it |
-| `video/` | builds the mp4: zooms, title cards, captions, highlight rings and click pulses, animations, audio; `clock.py` says where each moment of the recording is in the video once cuts are made; also the `check` script |
+| `recording/` | runs a demo in the browser, captures it and generates the narration; also keeps the recording and applies edits to it, with `reword.py` for what new wording costs and `pacing.py` for making room for it |
+| `video/` | builds the mp4: zooms, title cards, captions, highlight rings and click pulses, animations, audio; `clock.py` says where each moment of the recording is in the video once cuts are made and frames are held, and `stillness.py` when its picture is moving; also the `check` script |
 | `components/` | the kinds of slide, a folder each |
 | `themes/` | theme loading, and what the theme editor does to the files |
 | `ui/` | the built page for the app; don't edit it, see below |

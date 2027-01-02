@@ -5,8 +5,9 @@ from pathlib import Path
 
 from playwright.sync_api import Browser, sync_playwright
 
-from ..recording import edits, saved
+from ..recording import edits, reword, saved
 from ..recording.capture import LAUNCH_ARGS
+from ..recording.voiceover import Preset
 from ..themes.theme import find_theme, read_colors, same_color
 from .compose import compose
 
@@ -34,20 +35,40 @@ def _warn_about_footage(browser: Browser, recorded: tuple[str, str],
               "video keeps the old one; record the demo again to change it", file=sys.stderr)
 
 
+def _find_voices(recording: saved.Recording, dry_run: bool, changes: edits.Edits,
+                 allowed: int) -> tuple[reword.Voices, int]:
+    """Audio for the new wording in `changes`, and how many characters were generated for it."""
+    rows = edits.to_speak(recording, changes)
+    if dry_run or not rows:
+        return reword.estimate(rows, changes.narration, None), 0
+    preset = Preset(*recording.voice)
+    if not preset.model_id:
+        raise saved.RecordingError(
+            "an older showrunner made this recording and didn't keep which voice it used, which "
+            "new wording needs; record the demo again. Lines that are still cached cost nothing")
+    new = reword.missing(rows, preset)
+    reword.check_allowed(new, preset, allowed, "the new wording needs "
+                         + reword.cost(new, changes.narration))
+    return reword.speak(rows, preset), reword.characters(new)
+
+
 def rebuild(out_dir: Path, name: str, dry_run: bool, changes: edits.Edits,
-            theme_name: str | None = None) -> Path:
+            theme_name: str | None = None, allowed: int = 0) -> tuple[Path, int]:
     """Build out_dir/<name>[.dry].mp4 from the recording kept in `out_dir`, which is only read,
-    with `changes` applied."""
+    with `changes` applied. Returns it with the number of characters generated, which is at most
+    `allowed`: if more are needed, it stops first."""
     out_dir = out_dir.resolve()
     recording = load_kept(out_dir, name, dry_run)
     theme = find_theme(theme_name or recording.theme)
+    voices, generated = _find_voices(recording, dry_run, changes, allowed)
     with tempfile.TemporaryDirectory(prefix="showrunner-") as tmp, sync_playwright() as pw:
         work = Path(tmp)
         browser = pw.chromium.launch(args=LAUNCH_ARGS)  # draws text as `record` does
         try:
             _warn_about_footage(browser, recording.colors, read_colors(browser, work, theme))
-            result = edits.edited(recording, changes)
-            return compose(browser, work, result.recording, theme,
-                           out_dir / f"{name}{'.dry' if dry_run else ''}.mp4", result.clock)
+            result = edits.edited(recording, changes, voices)
+            out = compose(browser, work, result.recording, theme,
+                          out_dir / f"{name}{'.dry' if dry_run else ''}.mp4", result.clock)
+            return out, generated
         finally:
             browser.close()

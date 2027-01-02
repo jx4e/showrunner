@@ -6,8 +6,9 @@ leaves a misleading mp4 behind (a mistake in the edits file stops it before any 
 1. delete the previous output of the variant being produced (<name>.mp4 or
    <name>.dry.mp4) plus error.txt and error.png; any failure after this writes error.txt;
 2. load the script and check its URL (localhost, reachable);
-3. resolve ALL narration audio (synthesize, or estimate in dry run) before the
-   screencast starts - a blocking network call during capture freezes frames;
+3. resolve ALL narration audio (synthesize, or estimate in dry run), new wording in the
+   edits too, before the screencast starts - a blocking network call during capture
+   freezes frames;
 4. launch Chromium, capture into out_dir/_work, run setup/run/check_all_spoken
    (teardown always), then build out_dir/<name>[.dry].mp4 from the recording
    with the edits applied;
@@ -34,7 +35,7 @@ from ..components.component import ComponentError
 from ..paths import AUTH_DIR
 from ..themes.theme import find_theme, read_colors
 from ..video.compose import compose
-from . import edits, saved, voiceover
+from . import edits, reword, saved, voiceover
 from .capture import LAUNCH_ARGS, ZOOM_SCALE, Capture
 from .demo import AuthExpired, Demo, DevServerDown, NarrationError, RemoteURLRefused
 
@@ -227,6 +228,10 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool,
                               f"{_login_hint(auth, base_url)}")
 
     lines = _resolve_lines(module.NARRATION, cfg.get("voice", "pr"), dry_run)
+    preset = voiceover.PRESETS[cfg.get("voice", "pr")]
+    again = reword.spoken_again(module.NARRATION, changes.narration)
+    voices = (reword.estimate(again, changes.narration, None) if dry_run
+              else reword.speak(again, preset))
 
     work = out_dir / "_work"
     shutil.rmtree(work, ignore_errors=True)
@@ -263,10 +268,11 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool,
                     lines=[saved.Line(key, text, *demo.spoken[key], audio=lines[key][0])
                            for key, text in module.NARRATION],
                     slides=demo.slides, zooms=demo.zooms, captions=cfg.get("captions", True),
-                    theme=theme.name, marks=demo.marks)
+                    theme=theme.name, marks=demo.marks,
+                    voice=("", "") if dry_run else (preset.voice_id, preset.model_id))
                 kept_in = saved.folder_for(out_dir, dry_run)
                 try:
-                    result = edits.edited(recording, changes)
+                    result = edits.edited(recording, changes, voices)
                     if result.cuts:
                         print(f"showrunner: warning: the cuts in {changes.path} are times in an "
                               "earlier recording; check with `showrunner timeline "
