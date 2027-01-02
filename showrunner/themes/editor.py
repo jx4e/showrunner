@@ -96,16 +96,22 @@ def read_fonts(css: str) -> list[str]:
 
 def add_font_rule(css: str, rule: str) -> str:
     """After the other fonts, so that it wins over an older file of the same font, else above the
-    variables: an @import has to stay before it."""
+    variables: an @import has to stay before it. A rule that is there already moves."""
     masked = _mask(css)
     fonts, roots = _blocks(masked, "@font-face"), _blocks(masked, ":root")
-    if any(css[m.start():m.end()] == rule for m in fonts):
-        return css
+    for m in fonts:
+        if css[m.start():m.end()] == rule:
+            if m is fonts[-1]:
+                return css
+            return add_font_rule(css[:m.start()] + re.sub(r"^\r?\n", "", css[m.end():]), rule)
     if fonts:
         at = fonts[-1].end()
         return f"{css[:at]}\n{rule}{css[at:]}"
     if roots:
-        at = roots[0].start()
+        # the selector may start earlier, as in `html, :root`
+        end = roots[0].start()
+        start = max(masked.rfind(c, 0, end) for c in "{};") + 1
+        at = end - len(masked[start:end].lstrip())
         return f"{css[:at]}{rule}\n\n{css[at:]}"
     return f"{css.rstrip()}\n\n{rule}\n".lstrip()
 

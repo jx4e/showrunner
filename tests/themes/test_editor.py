@@ -288,6 +288,28 @@ def test_font_rules_go_where_they_work():
     assert add_font_rule("", "@font-face {}") == "@font-face {}\n"
 
 
+@pytest.mark.parametrize("selector", ["html:root", "html, :root", "html,\n:root", "html /* x */ :root"])
+def test_a_font_rule_goes_above_the_whole_selector(selector):
+    before, root = '@import "x.css";\n/* mine */\n.card { top: 0 }\n', f"{selector} {{ --text: red }}"
+    assert add_font_rule(before + root, "@font-face {}") == f"{before}@font-face {{}}\n\n{root}"
+    assert add_font_rule(root, "@font-face {}") == f"@font-face {{}}\n\n{root}"
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_adding_an_earlier_font_file_again_uses_it(css, newline):
+    css.write_bytes(f":root {{{newline}  --text: red;{newline}}}{newline}".encode())
+    editor = Editor(find_theme("acme"))
+    add = lambda weight: editor.upload("--font", [sent("Acme.woff2", FIGTREE[weight])])["css"]
+    first, second = add(400), add(700)
+    assert second.index('"Acme.woff2"') < second.index('"Acme-2.woff2"')
+    again = add(400)
+    assert again.index('"Acme-2.woff2"') < again.index('"Acme.woff2"')  # the last one wins
+    assert again.count("@font-face") == 2 and len(again) == len(second)
+    assert add(400) == again
+    assert add(700) == second
+    assert editor.undo()["css"] == again
+
+
 def test_add_font_files(page, css):
     before = css.read_text()
     frame = page.frame_locator("iframe")
@@ -379,6 +401,13 @@ def test_a_logo_drawn_by_hand_is_left_to_advanced(page, css):
     style = card.evaluate("""card => { const s = getComputedStyle(card, '::before');
         return [s.position, s.marginBottom, s.backgroundImage, s.flexShrink]; }""")
     assert style == ["static", "0px", "none", "1"]
+
+
+def test_a_logo_named_by_hand_may_have_a_percent_sign(page, css):
+    css.with_name("50% mark.svg").write_bytes(LOGO)
+    css.write_text(':root { --logo: url("50% mark.svg"); }')
+    page.get_by_role("button", name="Title card").click()
+    expect(page.locator(".panel").get_by_text("50% mark.svg")).to_be_visible()
 
 
 def test_uploads_keep_the_rest_of_the_file(css):

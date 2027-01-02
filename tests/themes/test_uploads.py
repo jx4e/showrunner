@@ -63,7 +63,9 @@ def test_a_variable_font_has_a_range_of_weights():
     ("Acme_Sans-SemiBoldItalic", "Acme Sans", "600", True), ("acme-latin-700-normal", "acme latin", "700", False),
     ("Acme-Extra-Light", "Acme", "200", False), ("Acme", "Acme", "400", False),
     ("Highlight", "Highlight", "400", False), ("Bold", "Bold", "400", False),
-    ("Acme[wght]", "Acme", "100 900", False), ("Acme-Italic-VariableFont_wght", "Acme", "100 900", True)])
+    ("Acme[wght]", "Acme", "100 900", False), ("Acme-Italic-VariableFont_wght", "Acme", "100 900", True),
+    ("InterVariable", "Inter", "100 900", False), ("InterVariable-Italic", "Inter", "100 900", True),
+    ("Acme-Variable-Italic", "Acme", "100 900", True), ("Acme[ital,wght]", "Acme", "100 900", False)])
 def test_woff2_goes_by_the_file_name(name, family, weight, italic):
     data = (FIGTREE / "figtree-latin-400-normal.woff2").read_bytes()
     font = read_font(f"{name}.woff2", data)

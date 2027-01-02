@@ -54,14 +54,15 @@ def read_font(name: str, data: bytes) -> Font:
 
 
 def _from_name(name: str) -> tuple[str, str, bool]:
-    """From a name like Acme_Sans-BoldItalic.woff2 or Acme[wght].woff2."""
+    """From Acme_Sans-BoldItalic.woff2, Acme[wght].woff2 or Acme-Variable-Italic.woff2."""
     stem, *variable = re.split(r"[-_. ]?(?:variable|\[)", Path(name).stem, maxsplit=1, flags=re.I)
     m = re.fullmatch(rf"(.+?)(?:[-_. ]((?:[-_. ]?(?:{STYLE_WORDS}))+))?", stem, re.I)
     family, style = (m[1], re.sub(r"[-_. ]", "", m[2] or "").lower()) if m else (stem, "")
     number = re.search(r"\d+", style)
     weight = int(number[0]) if number else next((w for k, w in WEIGHTS.items() if k in style), 400)
+    slant = style + "".join(variable).lower()
     return (re.sub(r"[-_.]", " ", family), "100 900" if variable else str(weight),
-            "italic" in style or "oblique" in style)
+            "italic" in slant or "oblique" in slant)
 
 
 def _from_tables(name: str, data: bytes) -> tuple[str, str, bool]:

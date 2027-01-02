@@ -96,7 +96,10 @@ function Background({ setting: { label }, value, isDisabled, onChange }: Control
 }
 
 /** The name of the file in a url(), or '' for none. */
-const fileName = (value: string) => decodeURIComponent(value.match(/([^/"'()]+)["']?\)$/)?.[1] ?? '');
+function fileName(value: string) {
+  const name = value.match(/([^/"'()]+)["']?\)$/)?.[1] ?? '';
+  try { return decodeURIComponent(name); } catch { return name; }  // a bare % is fine in CSS
+}
 
 const PLACES: Record<string, string> = { above: 'Above the heading', 'top left': 'Top left', top: 'Top center', 'top right': 'Top right' };
 
