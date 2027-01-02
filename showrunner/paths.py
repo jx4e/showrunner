@@ -1,8 +1,8 @@
 """Where showrunner keeps things.
 
 The package holds only code and bundled assets (skill, example, check script).
-Everything personal - API key and voice ID, saved logins, demo scripts,
-environment notes, audio and video - lives in DATA_DIR: ~/.showrunner, or
+Everything personal - API key and voice ID, settings, saved logins, demo scripts,
+themes, environment notes, audio and video - lives in DATA_DIR: ~/.showrunner, or
 $SHOWRUNNER_HOME if set.
 """
 
@@ -18,6 +18,7 @@ CHECK_SCRIPT = PACKAGE_DIR / "video" / "check_video.sh"
 
 DATA_DIR = Path(os.environ.get("SHOWRUNNER_HOME", "~/.showrunner")).expanduser()
 ENV_FILE = DATA_DIR / ".env"
+SETTINGS_FILE = DATA_DIR / "settings.json"  # choices made in the app
 AUTH_DIR = DATA_DIR / "auth"
 DEMOS_DIR = DATA_DIR / "demos"
 THEMES_DIR = DATA_DIR / "themes"

@@ -56,6 +56,7 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
 | `demos/<name>.py` | demo scripts |
 | `demos/<name>.edits.json` | your [edits](#edits) to that demo's videos, if you made any |
 | `themes/<name>/theme.css` | themes, with their fonts and images beside them |
+| `settings.json` | the default theme, if you chose one in the app |
 | `env-checks/<repo>.md` | the skill's environment safety notes for each app |
 | `media/demos/<name>/` | videos (`<name>.mp4`, dry runs `<name>.dry.mp4`; `error.txt`/`error.png` on failure) |
 | `media/demos/<name>/recording/` | the latest raw recording and its timings (`recording.dry/` for dry runs), kept so `render` can rebuild the video without recording again. About 1 MB a minute for a simple app, 100 MB or more with constant movement. Safe to delete |
@@ -78,9 +79,9 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
   - `--theme` tries another look on the title cards and captions. Without it, the theme it was recorded with is used, including any edits you've made to it since.
   - The highlight ring and click pulse are part of the footage. If the theme changes their color, `render` warns you that you need to record again to see it.
 - `timeline <name-or-path> [--dry-run]`: lists the narration lines, slides and zooms in the last recording, with their times and what your edits call them. See [Edits](#edits).
-- `app [--no-open] [--port N]`: opens a page in your browser to browse and play your videos, and see why the last run of one failed. New recordings show up by themselves. Runs until you press Ctrl-C, and only on this machine.
+- `app [--no-open] [--port N]`: opens a page in your browser with two sections. **Videos** is for browsing and playing them, and seeing why the last run of one failed. **Themes** is for creating and editing themes, and choosing the default. New recordings and themes show up by themselves. Runs until you press Ctrl-C, and only on this machine.
 - `theme new <name>`: creates a theme for you to edit.
-- `theme edit [name] [--no-open] [--port N]`: opens the live editor, until you press Ctrl-C. With `--png`, saves a picture of its preview instead and exits.
+- `theme edit [name] [--no-open] [--port N]`: opens the app on that theme, until you press Ctrl-C. With `--png`, saves a picture of its preview instead and exits.
 - `check <video>`: prints duration, size, audio and gap info, and the path of a contact sheet PNG.
 - `credits`: shows how many ElevenLabs characters you have left.
 
@@ -138,11 +139,15 @@ Edits follow their narration line when you record again and its timing changes. 
 
 A theme is a CSS file that restyles title cards, captions, and the color of the highlight ring and click pulse.
 
+You can do all of this in `showrunner app`, under **Themes**, or from the command line:
+
 1. `showrunner theme new acme` creates `~/.showrunner/themes/acme/theme.css`, filled in with the default colors and font.
 2. `showrunner theme edit acme` opens a live preview in your browser. Click a part of it (title card, heading, subtitle, caption, highlight or click) to change just that part. Changes save as you make them. **Advanced** shows the CSS itself. Or ask Claude to match the theme to your site.
 
    Most themes only change the variables at the top of the file; any other CSS for `.card` and `.caption` works too. Put fonts and images in the same folder and use relative URLs.
-3. Use it with `"theme": "acme"` in a video's `DEMO`, or for every video with `SHOWRUNNER_THEME=acme` in `~/.showrunner/.env`. `"theme": "default"` is the built-in look. To change the theme of a video you've already recorded, run `showrunner render <name> --theme acme`.
+3. Use it with `"theme": "acme"` in a video's `DEMO`, or for every video by choosing **Make default** in the app. `SHOWRUNNER_THEME=acme` in `~/.showrunner/.env` does the same, and wins over the app's choice. `"theme": "default"` is the built-in look. To change the theme of a video you've already recorded, run `showrunner render <name> --theme acme`.
+
+A theme whose folder or `theme.css` is a link to somewhere else works in videos, but the app doesn't list or open it.
 
 Title cards and captions can move. Add CSS animations to the theme and they play from the moment the card or caption appears, drawn frame by frame so they are smooth and come out the same every time:
 
@@ -161,13 +166,13 @@ The ring and pulse only take their colors from the theme (`--accent`, or `--ring
 | Folder in `showrunner/` | What |
 |---|---|
 | `cli.py`, `paths.py` | the commands, and where files are kept |
-| `web.py` | the local web server that the app and the theme editor share |
-| `app/` | `showrunner app`: finds the videos, and makes thumbnails |
+| `web.py` | the local web server under the app |
+| `app/` | `showrunner app`: its addresses, the videos with their thumbnails, and the list of themes |
 | `recording/` | runs a demo in the browser, captures it and generates the narration; also keeps the recording and applies edits to it |
 | `video/` | builds the mp4: zooms, title cards, captions, animations, audio; also the `check` script |
 | `components/` | the kinds of slide, a folder each |
-| `themes/` | theme loading and the live editor |
-| `ui/` | the built page for the app and the theme editor; don't edit it, see below |
+| `themes/` | theme loading, and what the theme editor does to the files |
+| `ui/` | the built page for the app; don't edit it, see below |
 | `example/` | the sample site used by `selftest` and the tests |
 | `skill/` | the Claude Code skill and its example demo |
 
@@ -195,7 +200,7 @@ default = ""
 
 `component.css` loads before the theme's CSS, so use the theme's variables and let themes override it. Movement has to be CSS animations. A kept recording stores only a slide's settings, so after changing a component, `showrunner render` is enough to see it. More in [`components/__init__.py`](showrunner/components/__init__.py).
 
-The app and the theme editor are one React page using [Astryx](https://astryx.atmeta.com), in `ui/` at the top of the repo, with a folder for each screen in `ui/src/`. The server's `/config` says which one to show. You only need Node to change it:
+The app is one React page using [Astryx](https://astryx.atmeta.com), in `ui/` at the top of the repo, with a folder for each screen in `ui/src/`. The part of the address after the `#` says which one to show. You only need Node to change it:
 
 ```
 cd ui

@@ -1,5 +1,6 @@
 /* Layout only: components are styled by Astryx. */
-.editor { height: 100vh; display: grid; grid-template-columns: 340px 1fr; background: var(--color-background-body); }
+.notheme { height: 100%; display: grid; place-items: center; padding: 20px; }
+.editor { height: 100%; display: grid; grid-template-columns: 340px 1fr; background: var(--color-background-body); }
 .editor.advanced { grid-template-columns: minmax(340px, 40vw) 1fr; }
 
 .panel {

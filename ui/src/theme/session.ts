@@ -1,4 +1,7 @@
 /** Everything the theme editor knows: what is selected, what is saved, and what is still to save. */
+import { useSyncExternalStore } from 'react';
+
+import { outlivesPage, request as ask, RequestError } from '../server';
 import type { PartId, SampleId } from './parts';
 import { Preview } from './preview';
 
@@ -22,22 +25,6 @@ interface FileState {
   conflict?: boolean;  // someone else changed the file, and theirs was kept
 }
 
-class RequestError extends Error {
-  constructor(message: string, readonly retry: boolean) { super(message); }
-}
-
-async function request(url: string, body?: object): Promise<FileState> {
-  let response: Response;
-  try {
-    response = await fetch(url, body && { method: 'POST', body: JSON.stringify(body) });
-  } catch {
-    throw new RequestError('The editor has stopped. Start it again to keep editing.', true);
-  }
-  const answer = await response.json();
-  if (!response.ok) throw new RequestError(answer.error, response.status >= 500);
-  return answer;
-}
-
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class Session {
@@ -58,6 +45,9 @@ export class Session {
   private failed = false;
   private generation = 0;                    // counts saves, to spot answers they overtook
   private timer = 0;
+  private needsPage = false;                 // the save being sent would be cut off if the page closed
+  private polling = false;
+  private isOpen = false;
   private revision = 0;
   private listeners = new Set<() => void>();
 
@@ -68,11 +58,33 @@ export class Session {
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   snapshot = () => this.revision;
-  private changed() { this.revision++; for (const listener of this.listeners) listener(); }
+  private changed() { this.revision++; for (const listener of [...this.listeners, ...watchers]) listener(); }
   private say(text: string, bad = false) { this.status = { text, bad }; }
 
   get loaded() { return this.version !== null && this.preview.ready; }
   isDefault(name: string) { return { ...this.saved, ...this.pending }[name] === this.config.defaults[name]; }
+
+  private request(what: string, body?: object) { return ask<FileState>(`/theme/${this.config.name}/${what}`, body); }
+
+  // ---- Coming and going. A session outlives its screen, so that nothing unsaved is lost.
+
+  open() {
+    this.isOpen = true;
+    addEventListener('keydown', this.undoKey);
+  }
+
+  close() {
+    this.isOpen = false;  // polling goes on only until everything is saved
+    removeEventListener('keydown', this.undoKey);
+    void this.save();
+  }
+
+  /** The page is closing: save now. False if that can't be finished without it. */
+  saveAndLeave(): boolean {
+    if (this.stuck) return false;
+    void this.save();
+    return !this.unsaved && !(this.saving && this.needsPage);
+  }
 
   frameLoaded = async () => {
     if (!this.preview.ready) return;
@@ -111,7 +123,7 @@ export class Session {
 
   undo = async () => {
     while (this.saving || (this.unsaved && !this.failed)) { await this.save(); await sleep(20); }
-    if (this.canUndo) await this.send('/undo', { version: this.version });
+    if (this.canUndo) await this.send('undo', { version: this.version });
   };
 
   undoKey = (e: KeyboardEvent) => {
@@ -123,6 +135,7 @@ export class Session {
 
   // ---- Saving, and following the file
 
+  get stuck() { return this.unsaved && this.failed; }
   private get unsaved() { return this.pendingCss !== null || Object.keys(this.pending).length > 0; }
 
   private queue(ms: number) {
@@ -141,9 +154,10 @@ export class Session {
 
   private async send(url: string, body: object, restore?: () => void) {
     this.saving = true;
+    this.needsPage = !outlivesPage(body);
     this.generation++;
     try {
-      const state = await request(url, body);
+      const state = await this.request(url, body);
       this.accept(state);
       if (!this.unsaved) {
         this.say(state.conflict ? 'The file was changed somewhere else, so that version was loaded' : 'Saved', state.conflict);
@@ -168,22 +182,24 @@ export class Session {
     if (this.pendingCss !== null) {
       const css = this.pendingCss;
       this.pendingCss = null;
-      await this.send('/save', { css, version }, () => { this.pendingCss ??= css; });
+      await this.send('save', { css, version }, () => { this.pendingCss ??= css; });
     } else {
       const values = this.pending;
       this.pending = {};
       this.saved = { ...this.saved, ...values };  // keep showing them until the answer arrives
-      await this.send('/save', { values, version }, () => { this.pending = { ...values, ...this.pending }; });
+      await this.send('save', { values, version }, () => { this.pending = { ...values, ...this.pending }; });
     }
     if (this.unsaved && !this.failed) this.queue(100);
   }
 
   private async poll() {
-    for (;; await sleep(500)) {
+    if (this.polling) return;
+    this.polling = true;
+    for (; this.isOpen || this.unsaved || this.saving; await sleep(500)) {
       if (this.saving) continue;
       const { generation } = this;
       try {
-        const state = await request('/state');
+        const state = await this.request('state');
         if (this.saving || generation !== this.generation) continue;  // a save has overtaken this answer
         const first = this.version === null, changed = state.version !== this.version;
         const recovered = this.failed, missing = this.missing.join();
@@ -202,5 +218,27 @@ export class Session {
         this.changed();
       }
     }
+    this.polling = false;
   }
 }
+
+const sessions = new Map<string, Session>();  // every theme opened since the page loaded
+const watchers = new Set<() => void>();
+
+export const findSession = (name: string) => sessions.get(name);
+
+export function startSession(config: Config): Session {
+  const session = new Session(config);
+  sessions.set(config.name, session);
+  return session;
+}
+
+const watch = (watcher: () => void) => { watchers.add(watcher); return () => { watchers.delete(watcher); }; };
+const describeStuck = () => JSON.stringify([...sessions.values()].filter((s) => s.stuck).map((s) => [s.config.name, s.status.text]));
+
+/** The themes with changes that couldn't be saved, and why: their editor may no longer be open. */
+export const useStuck = (): [name: string, why: string][] => JSON.parse(useSyncExternalStore(watch, describeStuck));
+
+addEventListener('beforeunload', (e) => {
+  for (const session of sessions.values()) if (!session.saveAndLeave()) e.preventDefault();  // the browser asks the user
+});

@@ -6,10 +6,10 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from showrunner import cli, paths
+from showrunner.app.server import serve_app
 from showrunner.components.component import find_component
-from showrunner.themes.editor import (DEFAULTS, SAMPLES, read_variables, serve_editor,
-                                      set_variable)
-from showrunner.themes.theme import Theme, ThemeError, create_theme, find_theme
+from showrunner.themes.editor import DEFAULTS, SAMPLES, read_variables, set_variable
+from showrunner.themes.theme import create_theme
 
 
 @pytest.fixture
@@ -20,7 +20,7 @@ def css(tmp_path, monkeypatch):
 
 @pytest.fixture
 def url(css):
-    with serve_editor(find_theme("acme")) as url:
+    with serve_app() as url:
         yield url
 
 
@@ -31,7 +31,7 @@ def page(url):
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.goto(url)
+        page.goto(url + "#themes/acme")
         expect(page.get_by_test_id("status")).to_have_text("Up to date")
         yield page
         browser.close()
@@ -65,7 +65,7 @@ def test_starter_matches_defaults(css):
 
 
 def post(url, body, **headers):
-    req = urllib.request.Request(url + "save", json.dumps(body).encode(), headers)
+    req = urllib.request.Request(url + "theme/acme/save", json.dumps(body).encode(), headers)
     try:
         with urllib.request.urlopen(req) as r:
             return r.status
@@ -87,7 +87,13 @@ def test_only_the_page_itself_may_save(url, css):
 
 def test_files_outside_the_theme_are_not_served(url, css):
     (css.parent.parent / "secret.txt").write_text("x")
-    for path in ("v/0/..%2fsecret.txt", "v/0/%2e%2e/secret.txt", "secret.txt"):
+    other = create_theme("other")
+    (other.parent / "logo.svg").write_text("x")
+    (css.parent / "link.svg").symlink_to(other.parent / "logo.svg")
+    for path in ("theme/acme/v/0/..%2fsecret.txt", "theme/acme/v/0/%2e%2e/secret.txt",
+                 "theme/acme/v/0/link.svg", "theme/acme/v/0/../other/logo.svg",
+                 "theme/..%2f/v/0/secret.txt", "theme/%2e%2e/frame", "theme/default/frame",
+                 "theme/nope/picture", "secret.txt"):
         with pytest.raises(urllib.error.HTTPError, match="404"):
             urllib.request.urlopen(url + path)
 
@@ -207,9 +213,9 @@ def test_advanced_css_is_live_and_simple_controls_say_when_it_wins(page, css):
 
 
 def test_advanced_css_never_overwrites_an_outside_edit(css):
-    with serve_editor(find_theme("acme")) as url:
+    with serve_app() as url:
         css.write_text("/* from my text editor */")
-        req = urllib.request.Request(url + "save", json.dumps({"css": "x", "version": "old"}).encode(),
+        req = urllib.request.Request(url + "theme/acme/save", json.dumps({"css": "x", "version": "old"}).encode(),
                                      {"Origin": url.rstrip("/")})
         with urllib.request.urlopen(req) as r:
             assert json.load(r)["conflict"] is True
@@ -231,11 +237,9 @@ def test_page_follows_the_file_and_reports_missing_assets(page, css):
 
 
 def test_default_theme_cannot_be_edited(capsys):
-    with pytest.raises(ThemeError, match="built-in"):
-        with serve_editor(Theme()):
-            pass
     assert cli.main(["theme", "edit", "default", "--no-open"]) == 2
-    assert "Traceback" not in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "built-in" in err and "Traceback" not in err
 
 
 def test_preview_has_the_same_card_as_a_video(page):

@@ -5,6 +5,7 @@ pulse are drawn inside the recorded app with inline styles (its CSP could block 
 stylesheet), so only their colors reach them: see `read_colors`.
 """
 import html
+import json
 import os
 import re
 from collections.abc import Iterator
@@ -48,7 +49,7 @@ STARTER = """\
 """
 
 
-class ThemeError(Exception):
+class ThemeError(ValueError):
     """A theme is missing, badly named, or refers to something that doesn't load."""
 
 
@@ -58,29 +59,58 @@ class Theme:
     css: Path | None = None  # None: just the default look
 
 
-def _css_path(name: str) -> Path:
+def css_path(name: str) -> Path:
     if not NAME.fullmatch(name):
         raise ThemeError(f"bad theme name {name!r}: use letters, digits, - and _")
     return paths.THEMES_DIR / name / "theme.css"
 
 
 def find_theme(name: str | None = None) -> Theme:
-    """The named theme, else $SHOWRUNNER_THEME, else the default look."""
-    name = name or os.environ.get("SHOWRUNNER_THEME") or DEFAULT
+    """The named theme, else $SHOWRUNNER_THEME, else the one chosen in the app, else the
+    default look."""
+    hint = ""
+    name = name or os.environ.get("SHOWRUNNER_THEME")
+    if not name:
+        name, hint = _saved_default(), ", or choose another default in `showrunner app`"
     if name == DEFAULT:
         return Theme()
-    css = _css_path(name)
+    css = css_path(name)
     if not css.is_file():
         raise ThemeError(f"no theme {name!r} ({css} not found); "
-                         f"create it with `showrunner theme new {name}`")
+                         f"create it with `showrunner theme new {name}`{hint}")
     return Theme(name, css)
 
 
+def _saved_default() -> str:
+    """Kept apart from .env, which is the user's own file and holds their key."""
+    try:
+        name = json.loads(paths.SETTINGS_FILE.read_text(encoding="utf-8"))["theme"]
+        if isinstance(name, str):
+            return name
+    except FileNotFoundError:
+        return DEFAULT
+    except (ValueError, KeyError, TypeError):
+        pass
+    raise ThemeError(f"{paths.SETTINGS_FILE} is damaged; choose a default theme again in "
+                     "`showrunner app`, or delete the file")
+
+
+def save_default(name: str) -> None:
+    """Use this theme for every video that doesn't set one, unless $SHOWRUNNER_THEME does."""
+    css_path(name)  # an empty name would mean the current default
+    find_theme(name)
+    part = paths.SETTINGS_FILE.with_name(paths.SETTINGS_FILE.name + ".part")
+    part.parent.mkdir(parents=True, exist_ok=True)
+    part.write_text(json.dumps({"theme": name}) + "\n", encoding="utf-8")
+    part.replace(paths.SETTINGS_FILE)  # a recording may be reading it
+
+
 def create_theme(name: str) -> Path:
-    css = _css_path(name)
+    css = css_path(name)
     if name == DEFAULT:
         raise ThemeError(f"{DEFAULT!r} is the built-in theme; pick another name")
-    if css.exists():
+    # a link counts as taken, whatever it points at, so that nothing is written outside the folder
+    if css.exists() or css.is_symlink() or css.parent.is_symlink():
         raise ThemeError(f"theme {name!r} already exists: {css}")
     variables = re.search(r":root \{.*?\n\}", BASE_CSS.read_text(), re.DOTALL).group()
     css.parent.mkdir(parents=True, exist_ok=True)

@@ -1,6 +1,4 @@
-"""`showrunner theme edit`: a local page to click parts of a theme and change them live.
-
-This is the server; the page is the React app in ui/, built into showrunner/ui/.
+"""Reads, changes and previews a theme for the editor in the app; app/server.py serves it.
 
 theme.css stays the source of truth. The page polls for changes made in a text editor, and
 its own controls rewrite only the value of a variable, leaving the rest of the file alone.
@@ -10,9 +8,6 @@ import re
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
-from http import HTTPStatus
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -20,10 +15,9 @@ from playwright.sync_api import sync_playwright
 
 from ..components.component import FILL_JS, find_component
 from ..recording.capture import LAUNCH_ARGS, cursor_script
-from ..video.animation import settle, stopped_page
+from ..video.animation import SETTLE, settle, stopped_page
 from ..video.overlays import CAPTION_BOTTOM, CAPTION_CHARS, CAPTION_MARGIN
-from ..web import Handler, serve
-from .theme import BASE_CSS, DEFAULT, Theme, ThemeError, read_colors
+from .theme import BASE_CSS, DEFAULT, Theme, read_colors, show
 
 OPAQUE = re.compile(r"""/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'"""
                     r"""|url\(\s*(?!["'\s])[^)]*\)""", re.DOTALL)
@@ -86,7 +80,71 @@ TITLE = find_component("title")
 DEFAULTS = read_variables(BASE_CSS.read_text())
 
 
-class _Editor:
+def folder_version(folder: Path) -> str:
+    """Changes when any file in the theme's folder does."""
+    stamps = []
+    for p in sorted(folder.rglob("*")):
+        try:
+            s = p.stat()
+        except FileNotFoundError:  # an editor's temporary file
+            continue
+        stamps.append((str(p), s.st_mtime_ns, s.st_size))
+    return f"{hash(tuple(stamps)):x}"
+
+
+def _caption(caption: str) -> str:
+    return f'''<div style="position:absolute;left:50%;transform:translateX(-50%);width:max-content;
+  bottom:{CAPTION_BOTTOM - CAPTION_MARGIN}px;padding:{CAPTION_MARGIN}px">
+  <div class="caption" id="caption">{caption}</div></div>'''
+
+
+def _card() -> str:
+    """The sample title card, filled in by the browser from its component, as it is for a video."""
+    card = json.dumps([TITLE.html.read_text(encoding="utf-8"),
+                       {name: SAMPLES[name] for name in TITLE.settings}]).replace("<", "\\u003c")
+    return f"<script>document.currentScript.outerHTML = ({FILL_JS.read_text()})({card})</script>"
+
+
+def _preview() -> str:
+    """The same markup as a recording, over a sample app."""
+    # cursor.js stays out of iframes when recording; here the iframe is the point
+    script = cursor_script("var(--ring-color)", "var(--click-color)").replace("window.top !== window || ", "")
+    return f"""<style>body {{ overflow: hidden; }}</style>
+{BASE_CSS.with_name("sample_app.html").read_text()}
+<div style="position:absolute;top:0;left:0;width:1920px;height:1080px;overflow:hidden">
+  {_card()}</div>
+{_caption(SAMPLES["caption"])}
+<script>{script}</script>
+<script>
+  document.querySelector('.card h1').id = 'heading';
+  document.querySelector('.card p').id = 'subtitle';
+  const box = (id) => document.getElementById(id).getBoundingClientRect();
+  const p = box('pulse'), sr = window.__showrunner;
+  sr.moveTo(p.x + p.width / 2, p.y + p.height / 2, 0);
+  sr.ring(box('ring'), 1e9);
+  setInterval(() => sr.pulse(), 1600);
+</script>"""
+
+
+def _page(name: str, body: str) -> str:
+    """For /theme/<name>/...: theme.css comes from beside it, under a changing v/<version>/ so
+    that fonts and images reload too."""
+    sheet = "" if name == DEFAULT else '<link rel="stylesheet" href="v/0/theme.css" id="theme">'
+    return (f'<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/base.css">'
+            f'<link rel="stylesheet" href="/title.css">{sheet}'
+            f'<body style="margin:0;background:none">{body}')
+
+
+def picture(name: str) -> str:
+    """A title card and caption as one 1920x1080 still, for the list of themes. Animations are
+    shown finished and then stand still, so that a long list costs nothing to keep open."""
+    return _page(name, f"""<style>body {{ overflow: hidden; }}</style>
+{_card()}
+{_caption(SAMPLES["caption"])}
+<script>({SETTLE})('*')</script>""")
+
+
+class Editor:
     def __init__(self, theme: Theme):
         assert theme.css is not None
         self.name, self.css = theme.name, theme.css
@@ -104,23 +162,12 @@ class _Editor:
         self.css.write_bytes(css.encode("utf-8"))
         self.written = css
 
-    def _version(self) -> str:
-        """Changes when any file in the theme's folder does."""
-        stamps = []
-        for p in sorted(self.folder.rglob("*")):
-            try:
-                s = p.stat()
-            except FileNotFoundError:  # an editor's temporary file
-                continue
-            stamps.append((str(p), s.st_mtime_ns, s.st_size))
-        return f"{hash(tuple(stamps)):x}"
-
     def _state(self) -> dict:
         css = self._read()
         if css != self.written:  # undoing past someone else's edit would discard it
             self.history.clear()
         used = unquote(css)
-        return {"version": self._version(), "css": css, "undo": bool(self.history),
+        return {"version": folder_version(self.folder), "css": css, "undo": bool(self.history),
                 "values": DEFAULTS | {
                     k: v for k, v in read_variables(css).items() if k in DEFAULTS},
                 "missing": sorted(f for f in self.missing
@@ -146,7 +193,7 @@ class _Editor:
     def save(self, values: dict[str, str], seen: str) -> dict:
         """`seen` is the version the page is showing; `stale` tells it to reload the preview."""
         with self.lock:
-            stale = self._version() != seen
+            stale = folder_version(self.folder) != seen
             old = css = self._read()
             for name, value in values.items():
                 if name not in DEFAULTS or not isinstance(value, str):
@@ -158,7 +205,7 @@ class _Editor:
     def save_css(self, css: str, seen: str) -> dict:
         """Replace the whole file, unless it changed since the page read it."""
         with self.lock:
-            if self._version() != seen:
+            if folder_version(self.folder) != seen:
                 return self._state() | {"stale": True, "conflict": True}
             old = self._read()
             css = css.replace("\r\n", "\n")  # textareas use \n
@@ -173,81 +220,11 @@ class _Editor:
             return self._state() | {"stale": True}
 
     def config(self) -> dict:
-        return {"screen": "theme", "name": self.name, "path": str(self.css),
+        return {"name": self.name, "path": str(self.css),
                 "defaults": DEFAULTS, "captionChars": CAPTION_CHARS, "samples": SAMPLES}
 
     def frame(self) -> str:
-        """The preview: the same markup and CSS as a recording, over a sample app."""
-        # cursor.js stays out of iframes when recording; here the iframe is the point
-        script = cursor_script("var(--ring-color)", "var(--click-color)").replace("window.top !== window || ", "")
-        # the browser fills in the title card, as it does for a video
-        card = json.dumps([TITLE.html.read_text(encoding="utf-8"),
-                           {name: SAMPLES[name] for name in TITLE.settings}]).replace("<", "\\u003c")
-        return f"""<!doctype html><meta charset="utf-8">
-<link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/title.css"><link rel="stylesheet" href="/v/0/theme.css" id="theme">
-<body style="margin:0;background:none;overflow:hidden">{BASE_CSS.with_name("sample_app.html").read_text()}
-<div style="position:absolute;top:0;left:0;width:1920px;height:1080px;overflow:hidden">
-  <script>document.currentScript.outerHTML = ({FILL_JS.read_text()})({card})</script></div>
-<div class="shot" style="bottom:{CAPTION_BOTTOM - CAPTION_MARGIN}px;width:max-content;padding:{CAPTION_MARGIN}px">
-  <div class="caption" id="caption">{SAMPLES["caption"]}</div></div>
-<script>{script}</script>
-<script>
-  document.querySelector('.card h1').id = 'heading';
-  document.querySelector('.card p').id = 'subtitle';
-  const box = (id) => document.getElementById(id).getBoundingClientRect();
-  const p = box('pulse'), sr = window.__showrunner;
-  sr.moveTo(p.x + p.width / 2, p.y + p.height / 2, 0);
-  sr.ring(box('ring'), 1e9);
-  setInterval(() => sr.pulse(), 1600);
-</script>"""
-
-
-class _Handler(Handler):
-    editor: _Editor  # set on the subclass made by serve_editor
-
-    def get(self, path: str) -> None:
-        if path == "/config":
-            self.json(self.editor.config)
-        elif path == "/frame":
-            self.send(self.editor.frame(), "text/html; charset=utf-8")
-        elif path == "/base.css":
-            self.send(BASE_CSS.read_bytes(), "text/css; charset=utf-8")
-        elif path == "/title.css":
-            self.send(TITLE.css.read_bytes(), "text/css; charset=utf-8")
-        elif path == "/state":
-            self.json(self.editor.state)
-        elif re.match(r"/v/\w+/", path):
-            # served under a changing /v/<version>/ so that fonts and images reload too
-            name = path.split("/", 3)[3]
-            if not self.file(self.editor.folder, name):
-                self.editor.missing.add(name)
-        else:
-            self.send_error(HTTPStatus.NOT_FOUND)
-
-    def post(self, path: str) -> None:
-        if path not in ("/save", "/undo"):
-            self.send_error(HTTPStatus.NOT_FOUND)
-            return
-
-        def save():
-            body = self.body()
-            if path == "/undo":
-                return self.editor.undo()
-            if isinstance(body.get("css"), str):
-                return self.editor.save_css(body["css"], body["version"])
-            return self.editor.save(body["values"], body["version"])
-
-        self.json(save)
-
-
-@contextmanager
-def serve_editor(theme: Theme, port: int = 0) -> Iterator[str]:
-    """Serve the editor on localhost until the block ends; yields its URL."""
-    if theme.css is None:
-        raise ThemeError(f"{DEFAULT!r} is the built-in theme and can't be edited; "
-                         "make your own with `showrunner theme new <name>`")
-    with serve(_Handler, port, editor=_Editor(theme), subject=theme.css) as url:
-        yield url
+        return _page(self.name, _preview())
 
 
 def save_png(theme: Theme, out: Path) -> Path:
@@ -255,14 +232,12 @@ def save_png(theme: Theme, out: Path) -> Path:
 
     A theme's animations are shown finished, or for endless ones, at the moment the rest finish.
     """
-    with serve_editor(theme) as url, sync_playwright() as pw, \
-            tempfile.TemporaryDirectory() as work:
+    with sync_playwright() as pw, tempfile.TemporaryDirectory() as work:
         browser = pw.chromium.launch(headless=True, args=LAUNCH_ARGS)
         try:
             read_colors(browser, Path(work), theme)  # the same checks a recording makes
             page = stopped_page(browser.new_context(), height=2160)
-            page.goto(url + "frame")
-            page.evaluate("document.fonts.ready.then(() => {})")
+            show(page, Path(work), theme, _preview(), TITLE.css)
             settle(page, ":root, body, .card, .card *, .caption, .caption *")
             page.evaluate("""() => {
                 Element.prototype.remove = () => {};  // hold a click pulse for the screenshot

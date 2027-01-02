@@ -1,0 +1,9 @@
+/* Layout only: components are styled by Astryx. */
+.app { height: 100vh; display: flex; flex-direction: column; background: var(--color-background-body); }
+.app > :first-child { flex: none; border-bottom: 1px solid var(--color-border); }
+.screen { flex: 1; min-height: 0; }
+
+@media (max-width: 760px) {
+  .app { height: auto; min-height: 100vh; }
+  .screen { display: grid; grid-template-columns: minmax(0, 1fr); }
+}

@@ -11,7 +11,7 @@ from showrunner.recording import runner
 from showrunner.recording.capture import DEFAULT_ACCENT, cursor_script
 from showrunner.video.overlays import Caption, Slide, render_overlays
 from showrunner.themes.editor import save_png
-from showrunner.themes.theme import Theme, ThemeError, create_theme, find_theme, read_colors
+from showrunner.themes.theme import Theme, ThemeError, create_theme, find_theme, read_colors, save_default
 
 
 @pytest.fixture(autouse=True)
@@ -43,6 +43,34 @@ def test_find_theme_order(monkeypatch):
     assert find_theme().name == "acme"
     assert find_theme("other").name == "other"
     assert find_theme("default") == Theme()
+
+
+def test_the_default_chosen_in_the_app(monkeypatch, tmp_path, site_url, capsys):
+    css = create_theme("acme")
+    create_theme("other")
+    save_default("acme")
+    assert find_theme().name == "acme"
+    assert find_theme("other").name == "other" and find_theme("default") == Theme()
+    monkeypatch.setenv("SHOWRUNNER_THEME", "other")
+    assert find_theme().name == "other"
+    monkeypatch.delenv("SHOWRUNNER_THEME")
+    with pytest.raises(ThemeError, match="no theme 'nope'"):
+        save_default("nope")
+    with pytest.raises(ThemeError, match="bad theme name"):
+        save_default("")
+
+    shutil.rmtree(css.parent)
+    demo = tmp_path / "plain.py"
+    demo.write_text(f'NARRATION = [("a", "Hi.")]\nDEMO = {{"base_url": {site_url!r}}}\n'
+                    'def run(demo):\n    pass\n')
+    assert cli.main(["record", str(demo), "--dry-run"]) == 2
+    err = capsys.readouterr().err
+    assert "no theme 'acme'" in err and "another default in `showrunner app`" in err
+    paths.SETTINGS_FILE.write_text("{")
+    with pytest.raises(ThemeError, match="damaged"):
+        find_theme()
+    save_default("default")
+    assert find_theme() == Theme()
 
 
 def test_bad_names_and_overwrites_refused():

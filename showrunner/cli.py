@@ -5,7 +5,6 @@ import shutil
 import subprocess
 import sys
 import traceback
-from contextlib import AbstractContextManager
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
@@ -144,14 +143,17 @@ def cmd_theme_new(args) -> int:
     return 0
 
 
-def _keep_serving(server: AbstractContextManager[str], what: str, no_open: bool) -> int:
-    """Run a local page until Ctrl-C."""
+def _serve_app(args, what: str, screen: str = "") -> int:
+    """Run the app until Ctrl-C. `screen` is the part of its address after the #."""
     import threading
     import webbrowser
 
-    with server as url:
+    from .app.server import serve_app
+
+    with serve_app(args.port) as url:
+        url += screen and f"#{screen}"
         print(f"{what} at {url} (Ctrl-C to stop)", flush=True)
-        if not no_open:
+        if not args.no_open:
             webbrowser.open(url)
         try:
             threading.Event().wait()
@@ -161,19 +163,20 @@ def _keep_serving(server: AbstractContextManager[str], what: str, no_open: bool)
 
 
 def cmd_theme_edit(args) -> int:
-    from .themes.editor import save_png, serve_editor
-
     theme = themes.find_theme(args.name)
     if args.png:
+        from .themes.editor import save_png
+
         print(save_png(theme, paths.MEDIA_DIR / "themes" / f"{theme.name}.png"))
         return 0
-    return _keep_serving(serve_editor(theme, args.port), "editing", args.no_open)
+    from .app.theme_library import editable_theme
+
+    editable_theme(theme.name)
+    return _serve_app(args, "editing", f"themes/{theme.name}")
 
 
 def cmd_app(args) -> int:
-    from .app.server import serve_app
-
-    return _keep_serving(serve_app(args.port), "showrunner is running", args.no_open)
+    return _serve_app(args, "showrunner is running")
 
 
 def cmd_check(args) -> int:
@@ -190,7 +193,8 @@ ENV_TEMPLATE = """\
 ELEVENLABS_API_KEY=
 # The ElevenLabs voice to narrate with: a voice ID from your ElevenLabs voice library.
 SHOWRUNNER_VOICE_ID=
-# Optional: theme for every demo that doesn't set its own (see `showrunner theme`).
+# Optional: theme for every demo that doesn't set its own. Wins over the default chosen in
+# `showrunner app`.
 # SHOWRUNNER_THEME=
 """
 
@@ -325,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dry-run", action="store_true", help="list the dry run's recording")
     p.set_defaults(fn=cmd_timeline)
 
-    p = sub.add_parser("app", help="browse and play your videos in your browser")
+    p = sub.add_parser("app", help="browse your videos and themes in your browser")
     p.add_argument("--no-open", action="store_true", help="print the URL without opening it")
     p.add_argument("--port", type=int, default=0, help="default: any free port")
     p.set_defaults(fn=cmd_app)

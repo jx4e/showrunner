@@ -74,6 +74,10 @@ def page(url):
     assert errors == []
 
 
+def rows(page):
+    return page.locator("aside").get_by_role("link")
+
+
 def row(page, name):
     return page.get_by_role("link", name=name)
 
@@ -95,8 +99,8 @@ def test_browse_play_and_seek(page, url, add):
     add("clients", date=2_000_000_000)
     add("bulk & export?", ".dry", date=1_000_000_000)
     page.goto(url)
-    expect(page.get_by_role("link")).to_have_count(2)
-    expect(page.get_by_role("link").first).to_contain_text("clients")
+    expect(rows(page)).to_have_count(2)
+    expect(rows(page).first).to_contain_text("clients")
     expect(row(page, "clients")).to_contain_text("Real run")
     expect(row(page, "clients")).to_contain_text("1:00")
     expect(row(page, "bulk")).to_contain_text("Dry run")
@@ -133,7 +137,7 @@ def test_a_newer_demo_does_not_replace_the_one_playing(page, url, add, demos):
     play(page)
     src = page.locator("video").get_attribute("src")
     add("newer", date=2000)
-    expect(page.get_by_role("link").first).to_contain_text("newer")
+    expect(rows(page).first).to_contain_text("newer")
     expect(title(page)).to_have_text("clients")
     assert_still_playing(page, src)
     shutil.rmtree(demos / "clients")  # only then does it move on
@@ -142,7 +146,7 @@ def test_a_newer_demo_does_not_replace_the_one_playing(page, url, add, demos):
 
 def test_a_real_run_does_not_replace_the_first_dry_run_playing(page, url, add):
     (paths.DEMOS_DIR / "clients.py").write_text("")
-    page.goto(url + "#clients")
+    page.goto(url + "#videos/clients")
     expect(page.get_by_role("heading", name="No video yet")).to_be_visible()
     add("clients", ".dry", date=1000)
     expect(page.locator("video")).to_be_visible()
