@@ -235,3 +235,18 @@ def test_offsite_navigation_refused(tmp_path):
         runner.record(DEMOS / "offsite_demo.py", out_dir, dry_run=False)
     assert not list(out_dir.glob("*.mp4"))
     assert "example.invalid" in (out_dir / "error.txt").read_text()
+
+
+def test_recording_again_says_to_check_the_cuts(tmp_path, capsys):
+    demo = tmp_path / "ok_demo.py"
+    demo.write_text((DEMOS / "ok_demo.py").read_text())
+    whole = runner.record(demo, tmp_path / "out", dry_run=False)
+    seconds = float(probe(whole)["format"]["duration"])
+    assert "cuts" not in capsys.readouterr().err
+    (tmp_path / "ok_demo.edits.json").write_text(
+        f'{{"cuts": [{{"from": 0, "to": {LINE_SECONDS + PAD / 2}}}]}}')
+    cut = runner.record(demo, tmp_path / "out", dry_run=False)
+    assert float(probe(cut)["format"]["duration"]) < seconds - 0.7
+    err = capsys.readouterr().err
+    assert "ok_demo.edits.json are times in an earlier recording" in err
+    assert "`showrunner timeline ok_demo`" in err

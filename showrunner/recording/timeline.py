@@ -2,39 +2,85 @@
 import json
 
 from ..components.component import find_component
+from ..video.clock import Clock
 from ..video.overlays import Slide
-from ..video.render import WIDTH
+from ..video.render import WIDTH, Zoom
 from .edits import START, Edited, Part, sections
 from .saved import Recording
+
+QUIET = 2.0  # seconds; `showrunner check` calls 2.5 a gap
 
 
 def describe(recording: Recording, edited: Edited) -> str:
     """Each narration line, then the slides and zooms that follow it, with the edits made.
 
-    Lines are timed from the start of the video, and the rest (`+`) from the start of their line.
+    Lines, cuts and quiet waits are timed from the start of the recording, and the rest (`+`) from
+    the start of their line. Where cuts make the time in the video differ, that is added.
     """
     spoken = {x.key: x for x in recording.lines}
     captions = {x.key: x.text for x in edited.recording.lines}
+    zero, clock = recording.trim_start, edited.clock
+    spans = [*((zero + a, f"cut until {b:.2f}, {b - a:.2f} s") for a, b in edited.cuts),
+             *((a, f"quiet until {b - zero:.2f}, {b - a:.2f} s{_left(clock, a, b)}")
+               for a, b in quiet_waits(recording))]
     out = []
-    for name, (start, _) in sections(recording).items():
-        parts = sorted((x for x in edited.parts if x.line == name), key=lambda x: x.item.start)
-        at = f"{start - recording.trim_start:7.2f}  "
+    for name, (start, until) in sections(recording).items():
+        rows = [(x.item.start, f"{'':9}+{max(0.0, x.item.start - start):.2f}  "
+                 f"{x.ref or 'zoom'}: {_details(x)}" + (f" [{x.change}]" if x.change else "")
+                 + _left(clock, x.item.start, _end(x.item)))
+                for x in edited.parts if x.line == name]
+        rows += [(at, f"{at - zero:7.2f}  {text}") for at, text in spans if start <= at < until]
         if name != START:
             line = spoken[name]
-            out.append(f"{at}{name}: {_json(line.text)}, {line.duration:.2f} s")
+            out.append(f"{start - zero:7.2f}  {name}: {_json(line.text)}, {line.duration:.2f} s"
+                       + _in_video(clock, zero, start, start + line.duration))
             if captions[name] != line.text:
                 out.append(f"{'':9}caption: {_json(captions[name])} [edited]")
-        elif parts:
-            out.append(f"{at}{START}")
-        for part in parts:
-            out.append(f"{'':9}+{max(0.0, part.item.start - start):.2f}  "
-                       f"{part.ref or 'zoom'}: {_details(part)}"
-                       + (f" [{part.change}]" if part.change else ""))
+        elif rows:
+            out.append(f"{start - zero:7.2f}  {START}")
+        out += [text for _, text in sorted(rows, key=lambda x: x[0])]
+    out.append(f"{recording.end - zero:7.2f}  (end)"
+               + _in_video(clock, zero, recording.end, recording.end))
     return "\n".join(out)
+
+
+def quiet_waits(recording: Recording) -> list[tuple[float, float]]:
+    """When the app is on screen and nobody speaks for QUIET seconds or more.
+
+    Something may still be moving, so a wait is only worth a look, not always worth a cut.
+    """
+    busy = [*((x.start, x.start + x.duration) for x in recording.lines),
+            *((x.start, x.end) for x in recording.slides), (recording.end, recording.end)]
+    waits, since = [], recording.trim_start
+    for start, end in sorted(busy):
+        if start - since >= QUIET:
+            waits.append((since, start))
+        since = max(since, end)
+    return waits
 
 
 def _json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False)
+
+
+def _end(item: Slide | Zoom) -> float:
+    return item.end if isinstance(item, Slide) else item.start + item.duration
+
+
+def _in_video(clock: Clock, zero: float, start: float, end: float) -> str:
+    """Where a line is once the cuts are made, if that isn't where it was."""
+    span = clock.span(start, end)
+    if span is None:
+        return " [cut]"
+    return f" [{span[0] - zero:.2f} in the video]" if span[0] != start else ""
+
+
+def _left(clock: Clock, start: float, end: float) -> str:
+    """What the cuts leave of a slide, a zoom's movement or a wait."""
+    removed = clock.removed(start, end)
+    if not removed:
+        return ""
+    return f" [{end - start - removed:.2f} s left]" if clock.span(start, end) else " [cut]"
 
 
 def _details(part: Part) -> str:

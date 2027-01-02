@@ -9,7 +9,7 @@ import html
 import sys
 import textwrap
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from playwright.sync_api import Browser, Page
@@ -18,6 +18,7 @@ from ..components.component import Component, ComponentError, find_component
 from ..components.steps import fit, speech_over, step_times
 from ..themes.theme import Theme, check_loads, show
 from .animation import HEIGHT, WIDTH, film, is_animated, settle, stopped_page
+from .clock import Clock
 from .render import Overlay
 
 FADE = 0.3
@@ -155,36 +156,68 @@ def _check_fits(page: Page, work: Path, theme: Theme, body: str, slide: Slide, n
             "text smaller")
 
 
+def _place(slide: Slide, clock: Clock) -> tuple[Slide, float, float] | None:
+    """The slide where `clock` puts it, and how long it fades in and out for. None if it's gone.
+
+    A fade gets shorter by what is cut from it, so it still ends at the moment the camera moves
+    behind the slide. If all of it is cut, the video goes straight to or from the slide.
+    """
+    span = clock.span(slide.start, slide.end)
+    if span is None:
+        return None
+    steps: list[float | None] = []
+    for step in slide.steps:
+        if step is not None and (cut := clock.removed(slide.start, slide.start + step)):
+            step -= cut
+            if step >= span[1] - span[0]:  # its moment is gone, so show it with the others
+                step = None
+        steps.append(step)
+    fade_in = FADE - clock.removed(slide.start, slide.start + FADE)
+    fade_out = FADE - clock.removed(slide.end - FADE, slide.end)
+    return (replace(slide, start=span[0], end=span[1], steps=steps), round(fade_in, 3),
+            round(fade_out, 3))
+
+
 def render_overlays(browser: Browser, work: Path, slides: list[Slide], captions: list[Caption],
                     video_end: float, theme: Theme = Theme(),
-                    spoken: Sequence[tuple[float, float]] = ()) -> list[Overlay]:
+                    spoken: Sequence[tuple[float, float]] = (),
+                    clock: Clock = Clock()) -> list[Overlay]:
     """Draw everything, slides first so captions sit on top of them.
 
     `spoken`: the (start, duration) of each narration line, which slides time their steps by.
+    All the times given are the recording's, and `clock` says where they are in the video.
     """
-    if not slides and not captions:
+    placed = [found for x in slides if (found := _place(x, clock))]
+    captions = [replace(x, start=span[0], end=span[1]) for x in captions
+                if (span := clock.span(x.start, x.end))]
+    spoken = [(span[0], duration) for at, duration in spoken
+              if (span := clock.span(at, at + duration))]
+    video_end = clock.at(video_end)
+    if not placed and not captions:
         return []
     context = browser.new_context()
     try:
         page = stopped_page(context)
         overlays = []
-        for i, slide in enumerate(slides):
+        for i, (slide, fade_in, fade_out) in enumerate(placed):
             component = find_component(slide.component)
             # a slide that closes the video holds to the last frame instead of fading to the app
             closes = video_end - slide.end < 0.1
-            # and one followed by another stays under it until that has faded in
-            follower = slides[i + 1] if i + 1 < len(slides) else None
+            # and one followed by another stays under it until that has faded in, but not until it
+            # fades out or goes, which a cut can make so soon that this one would show again
+            follower, appears, goes = placed[i + 1] if i + 1 < len(placed) else (None, 0.0, 0.0)
             covered = follower is not None and abs(follower.start - slide.end) < 0.1
             end = slide.end
             if closes:
                 end = video_end
             elif follower and covered:
-                end = min(follower.start + FADE + 0.1, video_end)
+                hidden = max(follower.start + appears, follower.end - goes)
+                end = min(follower.start + FADE + 0.1, hidden, follower.end, video_end)
             body = _slide_html(page, component, slide, i + 1, spoken)
             _check_fits(page, work, theme, body, slide, i + 1, component.css)
             overlays.append(draw_overlay(
                 page, work, f"slide{i}", theme, body, slide.start,
-                end, fade_in=FADE, fade_out=0.0 if closes or covered else FADE,
+                end, fade_in=fade_in, fade_out=0.0 if closes or covered else fade_out,
                 css=component.css, closes=closes))
         for i, caption in enumerate(captions):
             overlays.append(draw_overlay(

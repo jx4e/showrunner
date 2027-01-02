@@ -4,8 +4,9 @@ import pytest
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
-from showrunner.video.overlays import (CAPTION_CHARS, Caption, Slide, caption_cues, render_overlays,
-                                 split_caption)
+from showrunner.video.clock import Clock
+from showrunner.video.overlays import (CAPTION_CHARS, FADE, Caption, Slide, _place, caption_cues,
+                                       render_overlays, split_caption)
 from showrunner.video.render import Overlay, View, Zoom, mux
 
 
@@ -104,3 +105,23 @@ def test_app_never_shows_between_back_to_back_slides_or_after_the_last(tmp_path)
     shows_app = [i / 30 for i, value in enumerate(light) if value > 70]
     assert shows_app, "there is half a second of app between the last two slides"
     assert min(shows_app) > 1.6 and max(shows_app) < 2.9
+
+
+@pytest.mark.parametrize("cut,times,steps,fades", [
+    ((1, 2), (9, 13), [0, None, 1.5, 3], (0.3, 0.3)),  # before it
+    ((9, 11.1), (9, 11.9), [0, None, 0.4, 1.9], (0, 0.3)),  # its start
+    ((9, 10.1), (9, 12.9), [0, None, 1.4, 2.9], (0.2, 0.3)),  # part of its fade
+    ((11, 12), (10, 13), [0, None, 1, 2], (0.3, 0.3)),  # its middle, where a step is
+    ((12.5, 15), (10, 12.5), [0, None, 1.5, None], (0.3, 0)),  # its end: spread that step again
+])
+def test_a_cut_shortens_a_slide_and_moves_its_steps(cut, times, steps, fades):
+    """A fade ends when it would have, as the camera moves behind the slide at that moment."""
+    slide, *found = _place(Slide("title", {}, 10, 14, [0, None, 1.5, 3]), Clock((cut,)))
+    assert (slide.start, slide.end) == pytest.approx(times)
+    assert slide.steps == [x if x is None else pytest.approx(x) for x in steps]
+    assert found == pytest.approx(fades)
+
+
+def test_without_cuts_a_slide_is_as_recorded():
+    slide = Slide("title", {}, 10.1, 14.3, [0, None, 9.0])
+    assert _place(slide, Clock()) == (slide, FADE, FADE)

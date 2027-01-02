@@ -146,11 +146,11 @@ and edit themes themselves, in `showrunner app` under Themes. To make one:
 
 ## Small changes to a finished video
 
-To reword a caption or a slide, to retime a slide's steps, or to change, add or remove a zoom, don't record again. Put the change in
+To reword a caption or a slide, to retime a slide's steps, to change, add or remove a zoom, or to cut out a wait, don't record again. Put the change in
 `~/.showrunner/demos/<name>.edits.json` and run `showrunner render <name>` (`--dry-run` for the dry
 run's video): free, and the app needn't be running.
 
-1. `showrunner timeline <name>` (same `--dry-run` rule) lists the lines, slides and zooms with the references to use.
+1. `showrunner timeline <name>` (same `--dry-run` rule) lists the lines, slides and zooms with the references to use, and the long `quiet` waits.
 2. Write the file, with only the parts you need:
 
 ```json
@@ -158,7 +158,8 @@ run's video): free, and the app needn't be running.
   "captions": {"select": "Pick some clients,"},
   "slides": {"(start)/slide1": {"component": "title", "settings": {"heading": "Export in bulk"}}},
   "zooms": {"select/zoom1": {"offset": 0.5, "scale": 1.5}, "export/zoom1": {"remove": true}},
-  "add_zooms": [{"line": "export", "offset": 1, "scale": 2, "x": 1700, "y": 120}]
+  "add_zooms": [{"line": "export", "offset": 1, "scale": 2, "x": 1700, "y": 120}],
+  "cuts": [{"from": 9, "to": 14.5}]
 }
 ```
 
@@ -167,11 +168,16 @@ run's video): free, and the app needn't be running.
    recording doesn't know what the zoom was for, so the element can end up outside the view. An added zoom
    stays until the next zoom or slide, so add one with `"scale": 1` to go back out.
    A slide also takes `"steps": [null, null, 4]` to set when its steps happen, or `[]` to clear set times.
+   `cuts` takes sections out of the video, in seconds as `timeline` prints them. Those are always the recording's own times, so
+   one cut doesn't change the numbers for another. From 0 trims the start, and to the time of `(end)` trims the end. Leave about
+   half a second of a wait on each side. A cut can remove a whole line, but one through part of a line is skipped, with a warning
+   that gives times that work. Everything after a cut stays in step.
 3. Render, and read any `skipped an edit` warning: that edit had nothing to act on. Then check the contact sheet.
 
 Captions only change what is shown; for different speech, edit NARRATION and record again. The file
 also applies to every later `record`, so when you change the script, remove edits it makes
-unnecessary and check the rest with `timeline`.
+unnecessary and check the rest with `timeline`. Cuts are times and don't follow their line, and a real run's times differ from
+a dry run's. So make cuts last, after the final `record`, and set them again with `timeline` after every new one.
 
 ## Plan the story first
 
@@ -204,8 +210,9 @@ Rules the runner enforces or the video depends on:
   signed in.
 - **The cursor overlay is top-frame only.** Content inside iframes won't show
   the cursor or rings reliably; check the contact sheet if the demo uses iframes.
-- **Slow steps stay in the video** (no cuts in v1). Narrate over waits (an AI
-  response, a slow API) instead of leaving silence.
+- **Slow steps stay in the video** unless you cut them. Narrate over a wait of a few seconds.
+  Leave a longer one (an AI response, a slow API) silent, with no line over it, and cut it
+  from the finished recording: see Small changes to a finished video.
 
 ## Workflow
 
@@ -296,6 +303,8 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | `slide N of the video (...): its text doesn't fit on the slide` | Too many or too long bullets, or a long label, for this theme. Cut words first, or split the slide in two. The recording was kept: shorten the text in `<name>.edits.json` and run `showrunner render <name>` (add `--dry-run` for a dry run), and change the demo script to match. Splitting a slide needs a new `record` |
 | `... slide: step N is set to ...` / `steps is a list of N ...` / `steps: number N ...` | The `steps` of that `demo.slide` are past its end, more than it has, or out of order. Fix or leave out the time; the rest are spread |
 | `no theme ...` / `theme ... couldn't load` | Wrong theme name, or `theme.css` points at a font or image that isn't in its folder |
-| Long silence in the final | A slow step without narration over it; extend the line covering it |
+| Long silence in the final | A slow step without narration over it: cut it (`cuts` in `<name>.edits.json`), or extend the line covering it |
+| `skipped an edit ...: it would chop through the narration of ...` | The cut covers part of a line. Use the times in the message: the first keeps the line, the second removes it |
+| `the cuts in ... are times in an earlier recording` | You recorded again with cuts in the edits file. Run `showrunner timeline <name>`, set their times again and `render` |
 | Credits burned during iteration | Ran without `--dry-run` before the dry run looked right |
 | Duplicate records / different state between runs | Demo writes data without unique names or a `setup` reset |

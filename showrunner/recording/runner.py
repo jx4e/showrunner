@@ -275,8 +275,14 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool,
                     theme=theme.name, colors=_colors_in_footage(demo, colors, end))
                 kept_in = saved.folder_for(out_dir, dry_run)
                 try:
-                    out = compose(browser, work, edits.edited(recording, changes), theme,
-                                  out_dir / f"{name}{'.dry' if dry_run else ''}.mp4")
+                    result = edits.edited(recording, changes)
+                    if result.cuts:
+                        print(f"showrunner: warning: the cuts in {changes.path} are times in an "
+                              "earlier recording; check with `showrunner timeline "
+                              f"{name}{' --dry-run' if dry_run else ''}` that they still fit "
+                              "this one", file=sys.stderr)
+                    out = compose(browser, work, result.recording, theme,
+                                  out_dir / f"{name}{'.dry' if dry_run else ''}.mp4", result.clock)
                 except ComponentError:  # only a slide is wrong, not what was recorded
                     if _keep(recording, kept_in):
                         print("showrunner: kept the recording. To make the video without recording "
