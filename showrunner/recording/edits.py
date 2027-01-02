@@ -9,7 +9,8 @@ They are in one optional file beside the demo's script, <name>.edits.json:
       "add_zooms": [{"line": "name", "offset": 0.5, "scale": 2, "x": 300, "y": 200}],
       "callouts": {"count/callout1": {"text": "Press it"}, "name/callout1": {"remove": true}},
       "cuts": [{"from": 6.5, "to": 14}],
-      "narration": {"name": "Type your name."}
+      "narration": {"name": "Type your name."},
+      "theme": "acme"
     }
 
 A position is a narration line and an `offset` in seconds from its start, as the next recording's
@@ -36,10 +37,11 @@ from pathlib import Path
 
 from ..components.component import ComponentError, find_component
 from ..components.steps import check_set_times, fit
+from ..themes.theme import NAME
 from ..video.callouts import Callout, CalloutError, check_text
 from ..video.clock import FPS, FRAME, Clock, whole_frames
 from ..video.overlays import FADE, Slide
-from ..video.render import HEIGHT, WIDTH, View, Zoom
+from ..video.render import HEIGHT, WIDTH, View, Zoom, between
 from .pacing import pace
 from .reword import Row, Voices, spoken_again
 from .saved import Recording
@@ -70,6 +72,7 @@ class Edits:
     callouts: dict[str, dict] = field(default_factory=dict)
     cuts: list[dict] = field(default_factory=list)
     narration: dict[str, str] = field(default_factory=dict)  # by narration key
+    theme: str | None = None  # instead of the one it was recorded with
 
 
 @dataclass(frozen=True)
@@ -79,6 +82,7 @@ class Part:
     ref: str  # what the edits file calls it, or "" if it was added there
     item: Slide | Zoom | Callout
     change: str = ""  # or "edited", "added" or "removed"
+    entry: dict | None = None  # what the file has for it, if it was added there
 
 
 @dataclass(frozen=True)
@@ -91,6 +95,8 @@ class Edited:
     narration: dict[str, str] = field(default_factory=dict)  # the new wording, by key
     shortened: list[tuple[float, float]] = field(default_factory=list)  # on the capture clock
     warnings: list[str] = field(default_factory=list)  # edits that were made, but may look wrong
+    # why each was skipped, and where it is in the file, such as ("zooms", "a/zoom1")
+    reasons: list[tuple[str, tuple]] = field(default_factory=list)
 
 
 def file_for(script: Path) -> Path:
@@ -100,15 +106,31 @@ def file_for(script: Path) -> Path:
 def load(path: Path) -> Edits:
     """Read and check the whole file. No file means no edits."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_no_repeats)
-        _check_characters(data)
-        return _check(path, data)
+        text = path.read_bytes()
     except FileNotFoundError:
         return Edits(path)
+    except OSError as e:
+        raise EditsError(f"can't read {path}: {e}") from None
+    return check(path, parse(path, text))
+
+
+def parse(path: Path, text: bytes) -> object:
+    """What is in the file, which `check` may still refuse."""
+    try:
+        data = json.loads(text.decode("utf-8"), object_pairs_hook=_no_repeats)
+        _check_characters(data)
+        return data
     except EditsError as e:
         raise EditsError(f"{path}: {e}") from None
-    except (OSError, ValueError, RecursionError) as e:
+    except (ValueError, RecursionError) as e:
         raise EditsError(f"can't read {path}: {e}") from None
+
+
+def check(path: Path, data: object) -> Edits:
+    try:
+        return _check(path, data)
+    except EditsError as e:
+        raise EditsError(f"{path}: {e}") from None
 
 
 def _no_repeats(pairs: list[tuple[str, object]]) -> dict:
@@ -131,7 +153,7 @@ def _check_characters(data: object) -> None:
 
 def _check(path: Path, data: object) -> Edits:
     data = _object(data, "the file", ("captions", "slides", "zooms", "add_zooms", "callouts",
-                                      "cuts", "narration"))
+                                      "cuts", "narration", "theme"))
     captions = _object(data.get("captions", {}), "captions")
     for key, text in captions.items():
         if not isinstance(text, str):
@@ -175,7 +197,10 @@ def _check(path: Path, data: object) -> Edits:
         if not isinstance(text, str) or not text.strip():
             raise EditsError(f"narration: {key!r} must be the words to say, got {text!r}; "
                              "to remove a line, cut it")
-    return Edits(path, captions, slides, zooms, add_zooms, callouts, cuts, narration)
+    theme = data.get("theme")
+    if "theme" in data and not (isinstance(theme, str) and NAME.fullmatch(theme)):
+        raise EditsError(f"theme must be the name of a theme, got {theme!r}")
+    return Edits(path, captions, slides, zooms, add_zooms, callouts, cuts, narration, theme)
 
 
 def _object(value: object, where: str, fields: tuple[str, ...] | None = None) -> dict:
@@ -349,10 +374,7 @@ def _in_sequence(zooms: list[Zoom], slides: list[Slide]) -> list[Zoom]:
 def _stop(zoom: Zoom, before: View, at: float) -> Zoom:
     """End a zoom from the view `before` early, where it has got to by then."""
     part = (at - zoom.start) / zoom.duration
-    part = part * part * (3 - 2 * part)  # eased as in render._zoom_filter
-    view = View(*(a + (b - a) * part for a, b in (
-        (before.x, zoom.view.x), (before.y, zoom.view.y), (before.width, zoom.view.width))))
-    return Zoom(zoom.start, at - zoom.start, view)
+    return Zoom(zoom.start, at - zoom.start, between(before, zoom.view, part))
 
 
 def _make_cut(start: float, end: float, recording: Recording, clock: Clock) -> Clock:
@@ -398,22 +420,27 @@ def apply(recording: Recording, edits: Edits, voices: Voices | None = None) -> E
 
     `voices` has the audio and length of each line to speak again. Without it, lines keep theirs.
     """
-    spans, parts, skipped = sections(recording), _find_parts(recording), []
+    spans, parts = sections(recording), _find_parts(recording)
+    skipped, reasons = [], []
     lines = {x.key: x for x in recording.lines}
     added = []
+
+    def skip(what: str, why: object, *at: object) -> None:
+        skipped.append(f"{what}: {why}")
+        reasons.append((str(why), at))
 
     narration = {}
     for key, text in edits.narration.items():
         if key not in lines:
-            skipped.append(f"narration {key!r}: there is no narration line {key!r}")
+            skip(f"narration {key!r}", f"there is no narration line {key!r}", "narration", key)
         else:
             narration[key] = text
             lines[key] = replace(lines[key], text=text)
     for key, text in edits.captions.items():
         if key not in lines:
-            skipped.append(f"caption {key!r}: there is no narration line {key!r}")
+            skip(f"caption {key!r}", f"there is no narration line {key!r}", "captions", key)
         elif not recording.captions:
-            skipped.append(f"caption {key!r}: this demo has captions turned off")
+            skip(f"caption {key!r}", "this demo has captions turned off", "captions", key)
         else:
             lines[key] = replace(lines[key], text=text)
 
@@ -430,7 +457,7 @@ def apply(recording: Recording, edits: Edits, voices: Voices | None = None) -> E
                             steps=edit.get("steps", slide.steps))
             parts[ref] = replace(part, item=slide, change="edited")
         except _Skip as e:
-            skipped.append(f"slide {ref!r}: {e}")
+            skip(f"slide {ref!r}", e, "slides", ref)
 
     for ref, edit in edits.zooms.items():
         try:
@@ -441,21 +468,21 @@ def apply(recording: Recording, edits: Edits, voices: Voices | None = None) -> E
                 zoom = _change_zoom(part.item, part.line, edit, recording, spans)
                 parts[ref] = Part(edit.get("line", part.line), ref, zoom, "edited")
         except _Skip as e:
-            skipped.append(f"zoom {ref!r}: {e}")
+            skip(f"zoom {ref!r}", e, "zooms", ref)
     for i, edit in enumerate(edits.add_zooms, start=1):
         try:
             zoom = _change_zoom(Zoom(0.0, ZOOM_SECONDS, View()), edit["line"],
                                 {"offset": 0, **edit}, recording, spans)
-            added.append(Part(edit["line"], "", zoom, "added"))
+            added.append(Part(edit["line"], "", zoom, "added", edit))
         except _Skip as e:
-            skipped.append(f"add_zooms number {i}: {e}")
+            skip(f"add_zooms number {i}", e, "add_zooms", edit)
     for ref, edit in edits.callouts.items():
         try:
             part = _find(parts, spans, ref)
             parts[ref] = (replace(part, change="removed") if "remove" in edit else
                           replace(part, item=replace(part.item, **edit), change="edited"))
         except _Skip as e:
-            skipped.append(f"callout {ref!r}: {e}")
+            skip(f"callout {ref!r}", e, "callouts", ref)
 
     cuts, clock = [], Clock()
     for i, cut in enumerate(edits.cuts, start=1):
@@ -463,7 +490,7 @@ def apply(recording: Recording, edits: Edits, voices: Voices | None = None) -> E
             clock = _make_cut(cut["from"], cut["to"], recording, clock)
             cuts.append((cut["from"], cut["to"]))
         except _Skip as e:
-            skipped.append(f"cuts number {i} ({cut['from']} to {cut['to']}): {e}")
+            skip(f"cuts number {i} ({cut['from']} to {cut['to']})", e, "cuts", cut)
 
     everything = [*parts.values(), *added]
     slides = [x.item for x in everything if isinstance(x.item, Slide)]
@@ -477,7 +504,7 @@ def apply(recording: Recording, edits: Edits, voices: Voices | None = None) -> E
                      callouts=callouts)
     paced = pace(result, voices or {}, clock)
     return Edited(replace(result, lines=paced.lines), everything, skipped, sorted(cuts),
-                  paced.clock, narration, paced.shortened, paced.warnings)
+                  paced.clock, narration, paced.shortened, paced.warnings, reasons)
 
 
 def warn(result: Edited, edits: Edits) -> None:

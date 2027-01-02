@@ -1,5 +1,6 @@
 [type]
 type = "text"
+choices = ["bar", "line"]
 
 [values]
 type = "a dict"

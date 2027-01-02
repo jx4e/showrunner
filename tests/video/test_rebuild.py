@@ -188,3 +188,15 @@ def test_changed_component_needs_only_a_render(tmp_path, monkeypatch, capsys):
     assert cli.main(["render", "shown", "--dry-run"]) == 2
     err = capsys.readouterr().err
     assert "no slide component 'title'" in err and "Traceback" not in err
+
+
+def test_the_edits_choose_the_theme_unless_the_command_does(tmp_path):
+    out_dir = keep(tmp_path, theme="recorded")
+    for name, color in (("recorded", "#ff0000"), ("edited", "#00ff00"), ("asked", "#0000ff")):
+        theme(name, f".caption {{ background: {color}; padding: 40px; }}")
+    paths.DEMOS_DIR.mkdir(parents=True, exist_ok=True)
+    (paths.DEMOS_DIR / "shown.edits.json").write_text('{"theme": "edited"}')
+    for more, strongest in (([], 1), (["--theme", "asked"], 2)):
+        assert cli.main(["render", "shown", "--dry-run", *more]) == 0
+        rgb = pixel(out_dir / "shown.dry.mp4", (960, 1080 - 56 - 20), tmp_path)
+        assert rgb[strongest] == max(rgb) > 200

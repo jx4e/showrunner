@@ -13,6 +13,7 @@ export interface Demo {
   name: string;
   date: number;
   videos: Video[];  // newest first
+  edit: Partial<Record<Kind, string>>;  // why each can't be edited, or '' if it can
   error: { summary: string; text: string; date: number; image: string | null } | null;
 }
 

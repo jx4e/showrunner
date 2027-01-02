@@ -519,3 +519,20 @@ def test_edits_land_on_the_same_line_after_recording_again(home, site_url, capsy
     out, err = capsys.readouterr()
     assert "new: " in out and "zoom: scale 1" in out and "[added]" in out
     assert err.count("no narration line 'two'") == 2
+
+
+def test_theme_is_read_and_checked(tmp_path):
+    assert edit(tmp_path, theme="acme").theme == "acme"
+    assert edit(tmp_path, cuts=[]).theme is None
+    for wrong in ("../acme", "", 3):
+        with pytest.raises(EditsError, match="theme must be the name of a theme"):
+            edit(tmp_path, theme=wrong)
+
+
+def test_says_where_in_the_file_each_skipped_edit_is(tmp_path):
+    cut = {"from": 2.5, "to": 3.5}
+    result = apply(made(), edit(tmp_path, captions={"gone": "x"}, zooms={"b/zoom9": {"scale": 3}},
+                                cuts=[cut]))
+    assert sorted(at for _, at in result.reasons) == [
+        ("captions", "gone"), ("cuts", cut), ("zooms", "b/zoom9")]
+    assert len(result.skipped) == 3

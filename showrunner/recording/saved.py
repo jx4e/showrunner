@@ -4,8 +4,12 @@ It lives beside the mp4, in `recording/` (or `recording.dry/` for dry runs). Onl
 of each is kept, and a run that fails leaves the last good one alone, unless all that failed was
 drawing a slide or a callout.
 """
+import fcntl
 import json
+import os
 import shutil
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
@@ -21,6 +25,10 @@ DATA = "recording.json"
 
 class RecordingError(Exception):
     """There is no kept recording, or this version can't read it."""
+
+
+class Busy(Exception):
+    """Something else is making this demo's video."""
 
 
 @dataclass(frozen=True)
@@ -51,10 +59,35 @@ class Recording:
     # The ElevenLabs voice and model that spoke the lines, so that new wording sounds the same.
     # Empty in a dry run, and in what an older showrunner recorded.
     voice: tuple[str, str] = ("", "")
+    script: Path | None = None  # its edits are beside it; an older showrunner didn't say
 
 
 def folder_for(out_dir: Path, dry_run: bool) -> Path:
     return out_dir / ("recording.dry" if dry_run else "recording")
+
+
+@contextmanager
+def making(out_dir: Path) -> Iterator[None]:
+    """Hold the demo's folder while recording or building a video in it, or raise Busy.
+
+    Otherwise the one that started first could finish last, and leave an older video. The system
+    lets go of the folder when the process ends, however it ends.
+    """
+    try:
+        folder = os.open(out_dir, os.O_RDONLY)
+    except FileNotFoundError:  # there is nothing to share yet
+        yield
+        return
+    try:
+        try:
+            fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Busy(f"{out_dir.name!r} is already being recorded or rendered, here or in "
+                       "another window; wait for that to finish, or stop it, and try again"
+                       ) from None
+        yield
+    finally:
+        os.close(folder)
 
 
 def save(recording: Recording, folder: Path) -> Recording:
@@ -98,8 +131,9 @@ def load(folder: Path) -> Recording:
     if found != FORMAT:
         raise RecordingError(f"{folder} was made by a different version of showrunner "
                              f"(format {found}, expected {FORMAT}); record the demo again")
+    script = data.pop("script", None)
     recording = Recording(
-        raw=folder / data.pop("raw"),
+        raw=folder / data.pop("raw"), script=Path(script) if script else None,
         lines=[Line(**{**x, "audio": folder / x["audio"] if x["audio"] else None})
                for x in data.pop("lines")],
         slides=[Slide(**x) for x in data.pop("slides")],

@@ -10,6 +10,7 @@ from ..recording.capture import LAUNCH_ARGS
 from ..recording.voiceover import Preset
 from ..themes.theme import find_theme, read_colors, same_color
 from .compose import compose
+from .render import Report
 
 
 def load_kept(out_dir: Path, name: str, dry_run: bool) -> saved.Recording:
@@ -59,13 +60,21 @@ def _find_voices(recording: saved.Recording, dry_run: bool, changes: edits.Edits
 
 
 def rebuild(out_dir: Path, name: str, dry_run: bool, changes: edits.Edits,
-            theme_name: str | None = None, allowed: int = 0) -> tuple[Path, int]:
+            theme_name: str | None = None, allowed: int = 0,
+            report: Report | None = None) -> tuple[Path, int]:
     """Build out_dir/<name>[.dry].mp4 from the recording kept in `out_dir`, which is only read,
     with `changes` applied. Returns it with the number of characters generated, which is at most
     `allowed`: if more are needed, it stops first."""
     out_dir = out_dir.resolve()
+    with saved.making(out_dir):
+        return _rebuild(out_dir, name, dry_run, changes, theme_name, allowed, report)
+
+
+def _rebuild(out_dir: Path, name: str, dry_run: bool, changes: edits.Edits,
+             theme_name: str | None, allowed: int,
+             report: Report | None) -> tuple[Path, int]:
     recording = load_kept(out_dir, name, dry_run)
-    theme = find_theme(theme_name or recording.theme)
+    theme = find_theme(theme_name or changes.theme or recording.theme)
     voices, generated = _find_voices(recording, dry_run, changes, allowed)
     with tempfile.TemporaryDirectory(prefix="showrunner-") as tmp, sync_playwright() as pw:
         work = Path(tmp)
@@ -74,7 +83,7 @@ def rebuild(out_dir: Path, name: str, dry_run: bool, changes: edits.Edits,
             _warn_about_footage(browser, recording.colors, read_colors(browser, work, theme))
             result = edits.edited(recording, changes, voices)
             out = compose(browser, work, result.recording, theme,
-                          out_dir / f"{name}{'.dry' if dry_run else ''}.mp4", result.clock)
+                          out_dir / f"{name}{'.dry' if dry_run else ''}.mp4", result.clock, report)
             return out, generated
         finally:
             browser.close()

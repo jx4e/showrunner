@@ -97,7 +97,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         if self._allowed():
-            self.post(self.path)
+            self.post(unquote(urlsplit(self.path).path))
 
     def body(self, most: int = MAX_BODY) -> dict:
         size = int(self.headers.get("Content-Length", 0))

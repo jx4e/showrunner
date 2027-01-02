@@ -75,12 +75,16 @@ class Component:
         """How many steps the slide has, which only filling in its HTML can tell."""
         return self._fill(page, given, (), math.inf)[1]
 
+    def markup(self, given: dict) -> tuple[str, dict]:
+        """What fill.js needs of the component and its settings."""
+        defaults = {name: x["default"] for name, x in self.settings.items() if "default" in x}
+        return (self.html.read_text(encoding="utf-8"),
+                {name: _in_pairs(x) for name, x in (defaults | self.check(given)).items()})
+
     def _fill(self, page: Page, given: dict, times: Sequence[float],
               end: float) -> tuple[str, int]:
-        defaults = {name: x["default"] for name, x in self.settings.items() if "default" in x}
-        source = self.html.read_text(encoding="utf-8")
+        source, settings = self.markup(given)
         try:
-            settings = {name: _in_pairs(x) for name, x in (defaults | self.check(given)).items()}
             text, count = page.evaluate(FILL_JS.read_text(), [source, settings, list(times), end])
         except Error as e:
             raise ComponentError(f"{self.html} can't be filled in: "

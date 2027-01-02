@@ -13,7 +13,7 @@ from . import paths
 from .components.component import ComponentError
 from .recording import edits, reword, runner, voiceover
 from .recording.demo import AuthExpired, DevServerDown, NarrationError, RemoteURLRefused
-from .recording.saved import RecordingError
+from .recording.saved import Busy, RecordingError
 from .recording.timeline import describe
 from .themes import theme as themes
 from .video.callouts import CalloutError
@@ -21,7 +21,7 @@ from .video.rebuild import load_kept, rebuild, recorded_voice
 from .web import ServerError
 
 KNOWN_ERRORS = (NarrationError, AuthExpired, RemoteURLRefused, DevServerDown,
-                voiceover.MissingSettings, themes.ThemeError, ComponentError, RecordingError,
+                voiceover.MissingSettings, themes.ThemeError, ComponentError, RecordingError, Busy,
                 edits.EditsError, CalloutError, ServerError, reword.NeedsGoAhead,
                 reword.VoiceFailed)
 
@@ -354,7 +354,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("render", help="rebuild a demo's mp4 from its last recording")
     p.add_argument("demo", help="demo name or path, as for record; the script isn't run")
     p.add_argument("--dry-run", action="store_true", help="rebuild the dry run's video")
-    p.add_argument("--theme", help="default: the theme it was recorded with")
+    p.add_argument("--theme", help="default: the one in its edits, or else the one "
+                                   "it was recorded with")
     add_generate(p)
     p.set_defaults(fn=cmd_render)
 

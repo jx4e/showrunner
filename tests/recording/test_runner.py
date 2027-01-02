@@ -6,8 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from showrunner.recording import runner, voiceover
+from showrunner import paths
+from showrunner.recording import runner, saved, voiceover
 from showrunner.recording.demo import AuthExpired, DevServerDown, NarrationError, RemoteURLRefused
+from showrunner.themes.theme import ThemeError, create_theme
 
 DEMOS = Path(__file__).parents[1] / "fixtures" / "demos"
 LINE_SECONDS = 1.0
@@ -250,3 +252,26 @@ def test_recording_again_says_to_check_the_cuts(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "ok_demo.edits.json are times in an earlier recording" in err
     assert "`showrunner timeline ok_demo`" in err
+
+
+def test_theme_in_the_edits_is_used_but_not_kept_in_the_recording(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "THEMES_DIR", tmp_path / "themes")
+    demo = write_demo(tmp_path, "themed", {"base_url": os.environ["SR_TEST_URL"]},
+                      "    demo.page.goto('/index.html')\n    with demo.voiceover('a'): pass\n")
+    edits, out_dir = tmp_path / "themed.edits.json", tmp_path / "out"
+    out_dir.mkdir()
+    (out_dir / "themed.dry.mp4").write_bytes(b"old")
+    edits.write_text('{"theme": "acme"}')
+    with pytest.raises(ThemeError, match="acme"):  # before anything is deleted
+        runner.record(demo, out_dir, dry_run=True)
+    assert (out_dir / "themed.dry.mp4").read_bytes() == b"old"
+
+    create_theme("acme")
+    used = []
+    monkeypatch.setattr(runner, "compose", lambda browser, work, recording, theme, out, *_: (
+        used.append(theme.name), out)[1])
+    runner.record(demo, out_dir, dry_run=True)
+    assert used == ["acme"]
+    kept = saved.load(out_dir / "recording.dry")
+    assert kept.theme == "default"  # so removing it undoes it
+    assert kept.script == demo.resolve()  # which its edits are beside

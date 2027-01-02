@@ -1,13 +1,16 @@
 """Render: apply zooms, overlays and timed narration cues to the raw capture."""
 import secrets
 import subprocess
-from collections.abc import Sequence
+import tempfile
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from .clock import FPS, Clock
 
 WIDTH, HEIGHT = 1920, 1080
+# Called with what is being done and how much of that is done, from 0 to 1.
+Report = Callable[[str, float], None]
 CRF = "23"
 PRESET = "medium"
 
@@ -49,6 +52,14 @@ class Zoom:
     view: View
 
 
+def between(a: View, b: View, part: float) -> View:
+    """The view part of the way (0 to 1) through a zoom from `a` to `b`, eased as `_zoom_filter`
+    has it."""
+    part = part * part * (3 - 2 * part)
+    return View(*(x + (y - x) * part for x, y in (
+        (a.x, b.x), (a.y, b.y), (a.width, b.width))))
+
+
 def view_at(zooms: Sequence[Zoom], moment: float) -> View:
     """What the camera shows at `moment` on the capture clock: _zoom_filter's sum, in Python."""
     at, x, y, width = View(), 0.0, 0.0, float(WIDTH)
@@ -81,6 +92,11 @@ class Overlay:
     animated: bool = False
     closes: bool = False
     on_page: tuple[int, int] | None = None
+
+
+def fades_in(start: float, video_start: float) -> bool:
+    """Not if it opens the video, where the app would flash up first."""
+    return start - video_start > 0.05
 
 
 def _zoom_filter(zooms: Sequence[Zoom], trim_start: float, fps: int, now: str) -> str:
@@ -134,7 +150,7 @@ def _video_graph(zooms: Sequence[Zoom], overlays: Sequence[Overlay], first_input
             skip = max(0.0, trim_start - o.start)  # the part that plays before the video opens
             chain = (f"fps={fps},tpad=stop=-1:stop_mode=clone,trim=start={skip:.3f}"
                      f":duration={length:.3f},setpts=PTS-STARTPTS,{chain}")
-        if o.fade_in and start > 0.05:  # opening the video: no flash of the app first
+        if o.fade_in and fades_in(o.start, trim_start):
             chain += f",fade=t=in:st=0:d={o.fade_in}:alpha=1"
         if o.fade_out:
             chain += f",fade=t=out:st={max(0.0, length - o.fade_out):.3f}:d={o.fade_out}:alpha=1"
@@ -160,11 +176,11 @@ def _video_graph(zooms: Sequence[Zoom], overlays: Sequence[Overlay], first_input
 
 def mux(video: Path, cues: list[Cue], out: Path, trim_start: float = 0.0, fps: int = FPS,
         zooms: Sequence[Zoom] = (), overlays: Sequence[Overlay] = (),
-        clock: Clock = Clock()) -> Path:
+        clock: Clock = Clock(), report: Callable[[float], None] | None = None) -> Path:
     """Trim `video` to begin at `trim_start`, lay each cue at `cue.start - trim_start`.
 
     `clock` cuts and holds `video`, and `zooms` and the overlays on the page with it. It must
-    already have placed `cues` and the other overlays.
+    already have placed `cues` and the other overlays. `report` is told how many seconds are done.
 
     Writes a part file then renames, so a failed mux leaves no mp4 behind. Each call has its own
     part file, so when two build the same mp4 at once the last to finish wins with a whole video.
@@ -201,9 +217,31 @@ def mux(video: Path, cues: list[Cue], out: Path, trim_start: float = 0.0, fps: i
             "-movflags", "+faststart", str(part)]
 
     try:
-        subprocess.run(cmd, check=True, capture_output=True, text=True)
+        if report:
+            _run_reporting(cmd, report)
+        else:
+            subprocess.run(cmd, check=True, capture_output=True, text=True)
         part.replace(out)
     except BaseException:
         part.unlink(missing_ok=True)
         raise
     return out
+
+
+def _run_reporting(cmd: list[str], report: Callable[[float], None]) -> None:
+    """Run ffmpeg as subprocess.run would, passing on how far it says it is."""
+    cmd = [cmd[0], "-progress", "pipe:1", *cmd[1:]]
+    with tempfile.TemporaryFile("w+") as errors, \
+            subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors,
+                             text=True) as ffmpeg:
+        try:
+            for line in ffmpeg.stdout:
+                name, _, value = line.strip().partition("=")
+                if name == "out_time_us" and value.lstrip("-").isdigit():  # N/A to begin with
+                    report(max(0, int(value)) / 1e6)
+        except BaseException:
+            ffmpeg.kill()
+            raise
+        if ffmpeg.wait():
+            errors.seek(0)
+            raise subprocess.CalledProcessError(ffmpeg.returncode, cmd, stderr=errors.read())
