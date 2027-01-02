@@ -11,7 +11,7 @@ COMPONENTS_DIR = Path(__file__).parent
 FILL_JS = Path(__file__).with_name("fill.js")
 TYPES: dict[str, tuple[type, ...]] = {
     "text": (str,), "number": (int, float), "true or false": (bool,), "a list": (list,),
-    "a dict": (dict,)}
+    "a list of texts": (list,), "a dict": (dict,)}
 
 
 class ComponentError(Exception):
@@ -54,7 +54,9 @@ class Component:
                 plain = json.loads(json.dumps(value, allow_nan=False))
             except (TypeError, ValueError):
                 plain = None
-            if not isinstance(plain, TYPES[kind]) or (kind == "number" and isinstance(plain, bool)):
+            if (not isinstance(plain, TYPES[kind])
+                    or (kind == "number" and isinstance(plain, bool))
+                    or (kind == "a list of texts" and not all(isinstance(x, str) for x in plain))):
                 inside = (" made only of plain text, numbers, lists and dicts"
                           if kind in ("a list", "a dict") else "")
                 raise ComponentError(f"{self.name!r} slide: {name} must be {kind}{inside}, "

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from playwright.sync_api import Browser, Page
 
-from ..components.component import Component, find_component
+from ..components.component import Component, ComponentError, find_component
 from ..components.steps import fit, speech_over, step_times
 from ..themes.theme import Theme, check_loads, show
 from .animation import HEIGHT, WIDTH, film, is_animated, settle, stopped_page
@@ -24,6 +24,21 @@ FADE = 0.3
 CAPTION_CHARS = 84  # per caption: about two lines on screen
 CAPTION_BOTTOM = 56
 CAPTION_MARGIN = 40  # transparent space kept around a caption so a theme's shadow isn't cut off
+
+# Whether the contents of every data-fits element are inside the padding of #o.
+FITS = """() => {
+  const slide = document.querySelector('#o');
+  if (!slide) return true;
+  const box = slide.getBoundingClientRect(), style = getComputedStyle(slide);
+  const space = (side) => parseFloat(style[`padding-${side}`]) - 1;  // 1px for rounding
+  return [...document.querySelectorAll('[data-fits]')].every((part) => {
+    const range = document.createRange();
+    range.selectNodeContents(part);
+    return [...range.getClientRects()].every((r) =>
+      r.left >= box.left + space('left') && r.right <= box.right - space('right')
+      && r.top >= box.top + space('top') && r.bottom <= box.bottom - space('bottom'));
+  });
+}"""
 
 
 @dataclass(frozen=True)
@@ -77,7 +92,8 @@ def _caption_html(caption: Caption) -> str:
 
 def draw_overlay(page: Page, work: Path, name: str, theme: Theme, body: str, start: float,
                  end: float, bottom: int = 0, fade_in: float = 0.0,
-                 fade_out: float = 0.0, css: Path | None = None) -> Overlay:
+                 fade_out: float = 0.0, css: Path | None = None,
+                 closes: bool = False) -> Overlay:
     """Draw any HTML `body` as an overlay, animated if anything in it is. `page`: a stopped_page.
 
     An element with id "o" is cut out and placed by render.mux; without one, the overlay is
@@ -105,7 +121,7 @@ def draw_overlay(page: Page, work: Path, name: str, theme: Theme, body: str, sta
     else:
         path = work / f"{name}.png"
         (page if whole_page else part).screenshot(path=str(path), omit_background=True, scale="css")
-    return Overlay(path, start, end, bottom, fade_in, fade_out, animated)
+    return Overlay(path, start, end, bottom, fade_in, fade_out, animated, closes)
 
 
 def _slide_html(page: Page, component: Component, slide: Slide, number: int,
@@ -125,6 +141,20 @@ def _slide_html(page: Page, component: Component, slide: Slide, number: int,
         count, set_times, length, speech_over(slide.start, slide.end, spoken)))
 
 
+def _check_fits(page: Page, work: Path, theme: Theme, body: str, slide: Slide, number: int,
+                css: Path) -> None:
+    """Only the browser can tell, as it depends on the theme's font and sizes."""
+    if "data-fits" not in body:
+        return
+    show(page, work, theme, body, css)
+    settle(page)
+    if not page.evaluate(FITS):
+        raise ComponentError(
+            f"slide {number} of the video ({slide.component!r}): its text doesn't fit on the slide "
+            f"in theme {theme.name!r}; shorten it, split it over two slides, or make the theme's "
+            "text smaller")
+
+
 def render_overlays(browser: Browser, work: Path, slides: list[Slide], captions: list[Caption],
                     video_end: float, theme: Theme = Theme(),
                     spoken: Sequence[tuple[float, float]] = ()) -> list[Overlay]:
@@ -142,11 +172,20 @@ def render_overlays(browser: Browser, work: Path, slides: list[Slide], captions:
             component = find_component(slide.component)
             # a slide that closes the video holds to the last frame instead of fading to the app
             closes = video_end - slide.end < 0.1
+            # and one followed by another stays under it until that has faded in
+            follower = slides[i + 1] if i + 1 < len(slides) else None
+            covered = follower is not None and abs(follower.start - slide.end) < 0.1
+            end = slide.end
+            if closes:
+                end = video_end
+            elif follower and covered:
+                end = min(follower.start + FADE + 0.1, video_end)
+            body = _slide_html(page, component, slide, i + 1, spoken)
+            _check_fits(page, work, theme, body, slide, i + 1, component.css)
             overlays.append(draw_overlay(
-                page, work, f"slide{i}", theme,
-                _slide_html(page, component, slide, i + 1, spoken), slide.start,
-                video_end if closes else slide.end,
-                fade_in=FADE, fade_out=0.0 if closes else FADE, css=component.css))
+                page, work, f"slide{i}", theme, body, slide.start,
+                end, fade_in=FADE, fade_out=0.0 if closes or covered else FADE,
+                css=component.css, closes=closes))
         for i, caption in enumerate(captions):
             overlays.append(draw_overlay(
                 page, work, f"caption{i}", theme, _caption_html(caption), caption.start,

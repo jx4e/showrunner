@@ -82,3 +82,25 @@ def test_render_overlays_escapes_text_and_holds_closing_card(tmp_path):
     assert opening.fade_out > 0
     assert closing.end == 10 and closing.fade_out == 0
     assert Image.open(caption.path).getpixel((0, 0))[3] == 0  # transparent rounded corner
+
+
+def test_app_never_shows_between_back_to_back_slides_or_after_the_last(tmp_path):
+    """The app is white, and every slide is dark."""
+    raw, end = tmp_path / "raw.mp4", 4.18
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                    "color=white:size=1920x1080:rate=30:duration=4.1666", str(raw)], check=True)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        overlays = render_overlays(browser, tmp_path, [
+            Slide("title", {"heading": "One"}, 0.0, 1.0),
+            Slide("bullets", {"items": ["Two"]}, 1.002, 2.0),
+            Slide("number", {"value": "3", "count": True}, 2.507, end - 0.0001),
+        ], [], video_end=end)
+        browser.close()
+    out = mux(raw, [], tmp_path / "out.mp4", trim_start=0.0095, overlays=overlays)
+    light = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(out), "-vf",
+                            "scale=1:1:flags=area,format=gray", "-f", "rawvideo", "-"],
+                           check=True, capture_output=True).stdout
+    shows_app = [i / 30 for i, value in enumerate(light) if value > 70]
+    assert shows_app, "there is half a second of app between the last two slides"
+    assert min(shows_app) > 1.6 and max(shows_app) < 2.9

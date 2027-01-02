@@ -1,0 +1,6 @@
+[items]
+type = "a list of texts"
+
+[heading]
+type = "text"
+default = ""

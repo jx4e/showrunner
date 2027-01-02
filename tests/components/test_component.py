@@ -125,7 +125,7 @@ def test_mistake_in_the_html_names_the_file(steps, browser):
 
 def test_unknown_component_lists_the_choices():
     for name in ("titel", "../title", "__pycache__"):
-        with pytest.raises(ComponentError, match="choose from: title"):
+        with pytest.raises(ComponentError, match="choose from: bullets, number, title"):
             find_component(name)
 
 
@@ -146,6 +146,28 @@ def test_title_settings_are_checked(given, message):
 def test_other_types_are_checked(steps, wrong):
     with pytest.raises(ComponentError, match=f"{[*wrong][0]} must be"):
         find_component("steps").check({"bars": {}, **wrong})
+
+
+@pytest.mark.parametrize("items", ["Pick clients", ["a", 1], [["a"]], [{"a": "b"}]])
+def test_a_list_of_texts_holds_only_text(items):
+    with pytest.raises(ComponentError, match="items must be a list of texts, got"):
+        find_component("bullets").check({"items": items})
+
+
+@pytest.mark.parametrize("marked,message", [("data-fits", "slide 1 .*'steps'.* doesn't fit"),
+                                            ("", None)])
+def test_marked_text_must_fit_inside_the_padding(steps, browser, tmp_path, marked, message):
+    """Measured once it has all appeared, so a thing that flies in from outside is fine."""
+    (steps / "component.html").write_text(
+        f"""<div id="o" class="card"><p {marked} style="position: absolute; left: 1600px;
+        white-space: nowrap; animation: fly 1s both">${{items[0]}}</p></div>""")
+    (steps / "component.css").write_text("@keyframes fly { from { translate: 9000px } }")
+    draw(browser, tmp_path / "fits", {"items": ["short"], "bars": {}})
+    if message:
+        with pytest.raises(ComponentError, match=message):
+            draw(browser, tmp_path / "long", {"items": ["long " * 20], "bars": {}})
+    else:
+        draw(browser, tmp_path / "long", {"items": ["long " * 20], "bars": {}})
 
 
 def test_settings_are_kept_as_plain_data(steps):

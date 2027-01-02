@@ -7,6 +7,7 @@ import pytest
 from PIL import Image, ImageChops
 from playwright.sync_api import sync_playwright
 
+from showrunner import cli, paths
 from showrunner.recording import runner, saved, voiceover
 from showrunner.recording.capture import LAUNCH_ARGS
 from showrunner.recording.saved import Line, Recording, RecordingError
@@ -122,6 +123,27 @@ def test_dry_and_real_are_kept_apart_and_survive_a_failure(demo, tmp_path, monke
         runner.record(demo, out, dry_run=True)
     assert (out / "recording.dry" / saved.DATA).read_bytes() == before
     assert saved.load(out / "recording.dry")
+
+
+def test_a_slide_that_does_not_fit_needs_only_an_edit_and_a_render(tmp_path, site_url, monkeypatch,
+                                                                   capsys):
+    monkeypatch.setattr(paths, "MEDIA_DIR", tmp_path / "media")
+    script, out = tmp_path / "full.py", tmp_path / "media" / "demos" / "full"
+    script.write_text(f"""
+NARRATION = []
+DEMO = {{"base_url": {site_url!r}}}
+def run(demo):
+    demo.page.goto("/index.html")
+    demo.slide("bullets", items=["One"] * 14, seconds=1)
+""")
+    assert cli.main(["record", str(script), "--dry-run"]) == 2
+    err = capsys.readouterr().err
+    assert "doesn't fit on the slide" in err and "kept the recording" in err
+    assert sorted(x.name for x in out.iterdir()) == ["error.txt", "recording.dry"]
+    script.with_name("full.edits.json").write_text(json.dumps({"slides": {"(start)/slide1": {
+        "component": "bullets", "settings": {"items": ["One", "Two"]}}}}))
+    assert cli.main(["render", str(script), "--dry-run"]) == 0
+    assert (out / "full.dry.mp4").exists()
 
 
 def test_video_is_still_made_when_the_recording_cannot_be_kept(demo, tmp_path, monkeypatch, capsys):

@@ -1,0 +1,23 @@
+/* Kept clear of two lines of caption along the bottom. */
+.card.bullets { padding-top: 90px; padding-bottom: calc(100px + 2.7 * var(--caption-size)); }
+.bullets { overflow-wrap: break-word; }
+.bullets h1 {
+  font-family: var(--heading-font); font-size: calc(.75 * var(--heading-size));
+  font-weight: var(--heading-weight); color: var(--heading-color);
+  line-height: 1.1; letter-spacing: -.02em; margin: 0 0 56px;
+}
+
+/* As wide as its longest item, and placed by --card-align. The items line up on their left. */
+.bullets ul {
+  display: inline-block; box-sizing: border-box; max-width: 100%; margin: 0; padding: 0;
+  list-style: none; text-align: left; text-wrap: pretty; vertical-align: top;
+  font-family: var(--subtitle-font); font-size: calc(1.1 * var(--subtitle-size));
+  font-weight: var(--subtitle-weight); color: var(--subtitle-color); line-height: 1.3;
+}
+.bullets li { position: relative; padding-left: 1em; animation: bullet .4s ease-out both; }
+.bullets li + li { margin-top: .55em; }
+.bullets li::before {
+  content: ""; position: absolute; left: 0; top: .5em; width: .3em; height: .3em;
+  border-radius: 50%; background: var(--accent);
+}
+@keyframes bullet { from { opacity: 0; transform: translateY(16px); } }

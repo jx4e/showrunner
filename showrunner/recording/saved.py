@@ -1,7 +1,8 @@
 """The kept recording: the raw video and everything needed to build the mp4 from it again.
 
 It lives beside the mp4, in `recording/` (or `recording.dry/` for dry runs). Only the latest
-of each is kept, and a run that fails leaves the last good one alone.
+of each is kept, and a run that fails leaves the last good one alone, unless all that failed was
+drawing a slide.
 """
 import json
 import shutil

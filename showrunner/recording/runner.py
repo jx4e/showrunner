@@ -12,7 +12,7 @@ leaves a misleading mp4 behind (a mistake in the edits file stops it before any 
    (teardown always), then build out_dir/<name>[.dry].mp4 from the recording
    with the edits applied;
 5. keep the recording, without the edits (see saved.py), replacing the last one only now
-   that all went well.
+   that all went well, or if all but a slide did: an edit can fix that without recording again.
 """
 import importlib.util
 import os
@@ -30,6 +30,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import Page, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
+from ..components.component import ComponentError
 from ..paths import AUTH_DIR
 from ..themes.theme import find_theme, read_colors
 from ..video.compose import compose
@@ -207,6 +208,16 @@ def _colors_in_footage(demo: Demo, colors: tuple[str, str], end: float) -> tuple
     return ring, pulse
 
 
+def _keep(recording: saved.Recording, folder: Path) -> bool:
+    try:
+        saved.save(recording, folder)
+    except OSError as e:
+        print(f"showrunner: couldn't keep the recording, so any kept one is from an "
+              f"earlier run: {e}", file=sys.stderr)
+        return False
+    return True
+
+
 def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool,
             changes: edits.Edits) -> Path:
     cfg = module.DEMO
@@ -262,17 +273,22 @@ def _record(module: ModuleType, name: str, out_dir: Path, dry_run: bool,
                            for key, text in module.NARRATION],
                     slides=demo.slides, zooms=demo.zooms, captions=cfg.get("captions", True),
                     theme=theme.name, colors=_colors_in_footage(demo, colors, end))
-                out = compose(browser, work, edits.edited(recording, changes), theme,
-                              out_dir / f"{name}{'.dry' if dry_run else ''}.mp4")
+                kept_in = saved.folder_for(out_dir, dry_run)
+                try:
+                    out = compose(browser, work, edits.edited(recording, changes), theme,
+                                  out_dir / f"{name}{'.dry' if dry_run else ''}.mp4")
+                except ComponentError:  # only a slide is wrong, not what was recorded
+                    if _keep(recording, kept_in):
+                        print("showrunner: kept the recording. To make the video without recording "
+                              f"again, change the slide in {name}.edits.json, or the theme, and "
+                              f"run `showrunner render {name}{' --dry-run' if dry_run else ''}`",
+                              file=sys.stderr)
+                    raise
             except BaseException:
                 _call_quietly(browser.close, "closing the browser")
                 raise
             browser.close()
-        try:
-            saved.save(recording, saved.folder_for(out_dir, dry_run))
-        except OSError as e:  # the video itself is fine
-            print(f"showrunner: couldn't keep the recording, so any kept one is from an "
-                  f"earlier run: {e}", file=sys.stderr)
+        _keep(recording, kept_in)  # if that fails, the video itself is still fine
         return out
     finally:
         shutil.rmtree(work, ignore_errors=True)
