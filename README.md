@@ -78,7 +78,7 @@ Everything you create lives in `~/.showrunner/`, never in your app's repo. Set `
   - `--dry-run` rebuilds the dry run's video.
   - `--theme` tries another look on the title cards and captions. Without it, the theme it was recorded with is used, including any edits you've made to it since.
   - The highlight ring and click pulse are part of the footage. If the theme changes their color, `render` warns you that you need to record again to see it.
-- `timeline <name-or-path> [--dry-run]`: lists the narration lines, slides and zooms in the last recording, with their times and what your edits call them. See [Edits](#edits).
+- `timeline <name-or-path> [--dry-run]`: lists the narration lines, slides and zooms in the last recording, with their times and what your edits call them, and the quiet waits you may want to cut. See [Edits](#edits).
 - `app [--no-open] [--port N]`: opens a page in your browser with two sections. **Videos** is for browsing and playing them, and seeing why the last run of one failed. **Themes** is for creating and editing themes, and choosing the default. New recordings and themes show up by themselves. Runs until you press Ctrl-C, and only on this machine.
 - `theme new <name>`: creates a theme for you to edit.
 - `theme edit [name] [--no-open] [--port N]`: opens the app on that theme, until you press Ctrl-C. With `--png`, saves a picture of its preview instead and exits.
@@ -114,7 +114,7 @@ See [`showrunner/skill/example_demo.py`](showrunner/skill/example_demo.py), and 
 
 ## Edits
 
-You can change a slide's text or the timing of its steps, a caption's wording or a zoom without touching the demo script or recording again. Write the changes in `~/.showrunner/demos/<name>.edits.json`, beside the script, then run `showrunner render <name>` (with `--dry-run` for the dry run's video). Both `render` and `record` apply the file, to dry and real videos alike. The kept recording isn't changed, so deleting an edit undoes it.
+You can change a slide's text or the timing of its steps, a caption's wording or a zoom, and cut out slow waits, without touching the demo script or recording again. Write the changes in `~/.showrunner/demos/<name>.edits.json`, beside the script, then run `showrunner render <name>` (with `--dry-run` for the dry run's video). Both `render` and `record` apply the file, to dry and real videos alike. The kept recording isn't changed, so deleting an edit undoes it.
 
 `showrunner timeline <name>` prints what there is to edit. Lines are timed from the start of the video, and the slides and zooms under each from the start of their line:
 
@@ -124,6 +124,9 @@ You can change a slide's text or the timing of its steps, a caption's wording or
    2.51  count: "Click the button to bump the counter.", 3.08 s
          +0.01  count/zoom1: scale 2, x 480, y 270, seconds 0.7
    5.85  name: "Then type a name into the form.", 2.69 s
+   8.54  quiet until 15.10, 6.56 s
+  15.10  done: "And it is saved.", 1.54 s
+  16.89  (end)
 ```
 
 An edits file can have any of these:
@@ -133,7 +136,8 @@ An edits file can have any of these:
   "captions": {"count": "Press it, and the number goes up."},
   "slides": {"(start)/slide1": {"component": "title", "settings": {"heading": "Counting clicks"}}},
   "zooms": {"count/zoom1": {"offset": 1.5, "scale": 1.5}},
-  "add_zooms": [{"line": "name", "offset": 0.5, "scale": 2, "x": 300, "y": 200}]
+  "add_zooms": [{"line": "name", "offset": 0.5, "scale": 2, "x": 300, "y": 200}],
+  "cuts": [{"from": 9, "to": 14.5}]
 }
 ```
 
@@ -146,9 +150,27 @@ An edits file can have any of these:
   - `scale`, `x` and `y`: `scale` 1 is the whole page and 2 is twice as large. `x` and `y` are the middle of the view on the 1920x1080 page, and can't be given at `scale` 1. Without them, a view at an edge of the page stays against it and any other keeps its middle. A much larger `scale` can still leave out what the zoom was for, so give `x` and `y` with it.
 - **`add_zooms`** takes the same, and needs `line` and `scale`. `seconds` is 0.7 unless set. The camera stays there until the next zoom or slide, so add one with `"scale": 1` to go back out.
 
+- **`cuts`** takes sections out of the video, each `from` one time `to` another. See [Cuts](#cuts).
+
 Every slide returns the camera to the whole page. If a zoom starts while another is still moving, it takes over from where that one got to.
 
-Edits follow their narration line when you record again and its timing changes. If one no longer fits, because its line is gone or too short, a step is set past the end of its slide, or a slide covers the app at that moment, it is skipped with a warning and the video is still made. So is a video whose slide has fewer steps than `steps` gives times for: the extra times are ignored, with a warning. A mistake in the file, such as a misspelled field, stops the command before it does anything. An edit to `count/zoom1` applies to whatever is now the first zoom after `count`, so check `timeline` after changing the script.
+Edits follow their narration line when you record again and its timing changes. If one no longer fits, because its line is gone or too short, a step is set past the end of its slide, or a slide covers the app at that moment, it is skipped with a warning and the video is still made. So is a video whose slide has fewer steps than `steps` gives times for: the extra times are ignored, with a warning. A mistake in the file, such as a misspelled field, stops the command before it does anything. An edit to `count/zoom1` applies to whatever is now the first zoom after `count`, so check `timeline` after changing the script. Cuts don't follow their line: see below.
+
+### Cuts
+
+`timeline` lists every wait of 2 seconds or more when nobody speaks and no slide is shown, as `quiet until`. To shorten one, cut most of it and leave about half a second at each end, so that the lines around it don't run together. Something may still be moving on screen, so look before you cut.
+
+Give the times as `timeline` prints them, in seconds. They are always the recording's own, so making one cut doesn't change the numbers for the next. Once there are cuts, `timeline` shows them, what they leave of everything else, and where each line is `in the video`.
+
+- To trim the start, cut from 0. To trim the end, cut to the time of `(end)`.
+- The narration, captions, slides and zooms after a cut move with the picture, and stay in step to within a frame (1/30 s) however many cuts there are.
+- **Narration.** A cut can't go through part of a line. It is skipped, with a warning that names the line and the nearest times that work. A cut over a whole line removes it, with its caption.
+- **Zooms.** After a cut, the view is what it would have been without it. So if a zoom starts inside the cut, the camera is already there, and if the cut goes through a zoom, the camera jumps along with the picture and then carries on.
+- **Slides.** A slide that is partly cut is shown for less time, and the steps it spreads out by itself are spread over what is left. If its start or end is cut, the video goes straight to or from it instead of fading. A step that you timed moves with the rest, or is spread with the others if the cut took its moment and the slide's end. Less than 0.1 s of a slide isn't shown at all.
+
+Cuts that overlap or are backwards are a mistake in the file, and stop the command. One that goes past the end of the recording, or would leave nothing, is skipped with a warning.
+
+Because they are times, cuts don't move when you record again, and a dry run's times are not the real video's. So make them last. `record` still makes the cuts in the file, and reminds you to check them.
 
 ## Themes
 
@@ -188,7 +210,7 @@ The ring and pulse only take their colors from the theme (`--accent`, or `--ring
 | `web.py` | the local web server under the app |
 | `app/` | `showrunner app`: its addresses, the videos with their thumbnails, and the list of themes |
 | `recording/` | runs a demo in the browser, captures it and generates the narration; also keeps the recording and applies edits to it |
-| `video/` | builds the mp4: zooms, title cards, captions, animations, audio; also the `check` script |
+| `video/` | builds the mp4: zooms, title cards, captions, animations, audio; `clock.py` says where each moment of the recording is in the video once cuts are made; also the `check` script |
 | `components/` | the kinds of slide, a folder each |
 | `themes/` | theme loading, and what the theme editor does to the files |
 | `ui/` | the built page for the app; don't edit it, see below |

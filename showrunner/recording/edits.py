@@ -6,18 +6,24 @@ They are in one optional file beside the demo's script, <name>.edits.json:
       "captions": {"count": "Press it twice."},
       "slides": {"(start)/slide1": {"component": "title", "settings": {"heading": "Hi"}}},
       "zooms": {"count/zoom1": {"offset": 1.5, "scale": 1.5}, "count/zoom2": {"remove": true}},
-      "add_zooms": [{"line": "name", "offset": 0.5, "scale": 2, "x": 300, "y": 200}]
+      "add_zooms": [{"line": "name", "offset": 0.5, "scale": 2, "x": 300, "y": 200}],
+      "cuts": [{"from": 6.5, "to": 14}]
     }
 
-There are no absolute times, as the next recording's will differ. A position is a narration line
-and an `offset` in seconds from its start. A slide or zoom in the recording is called after the
-last line to start before it and counted from there, so "count/zoom2" stays the same whatever is
-added to other lines. START stands for the time before the first line.
+A position is a narration line and an `offset` in seconds from its start, as the next recording's
+times will differ. A slide or zoom in the recording is called after the last line to start before
+it and counted from there, so "count/zoom2" stays the same whatever is added to other lines. START
+stands for the time before the first line.
+
+Only cuts are absolute times, as they can start and end anywhere. They are the recording's own, as
+`showrunner timeline` prints them, whatever else is cut, so no cut changes the numbers of another
+or an offset. video/clock.py works out what they do to the video.
 
 `load` refuses a file with anything wrong in it, which needs no recording. `apply` skips an edit
 that is fine in itself but has nothing to act on in this recording, and says so.
 """
 import json
+import math
 import re
 import sys
 from dataclasses import dataclass, field, replace
@@ -25,6 +31,7 @@ from pathlib import Path
 
 from ..components.component import ComponentError, find_component
 from ..components.steps import check_set_times, fit
+from ..video.clock import FPS, FRAME, Clock, whole_frames
 from ..video.overlays import FADE, Slide
 from ..video.render import HEIGHT, WIDTH, View, Zoom
 from .saved import Recording
@@ -52,6 +59,7 @@ class Edits:
     slides: dict[str, dict] = field(default_factory=dict)  # by reference, as are zooms
     zooms: dict[str, dict] = field(default_factory=dict)
     add_zooms: list[dict] = field(default_factory=list)
+    cuts: list[dict] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -65,9 +73,11 @@ class Part:
 
 @dataclass(frozen=True)
 class Edited:
-    recording: Recording
+    recording: Recording  # with the recording's own times, as if nothing was cut
     parts: list[Part]  # including removed ones
     skipped: list[str]
+    cuts: list[tuple[float, float]]  # in order, in seconds from the start of the recording
+    clock: Clock  # makes the cuts
 
 
 def file_for(script: Path) -> Path:
@@ -107,7 +117,7 @@ def _check_characters(data: object) -> None:
 
 
 def _check(path: Path, data: object) -> Edits:
-    data = _object(data, "the file", ("captions", "slides", "zooms", "add_zooms"))
+    data = _object(data, "the file", ("captions", "slides", "zooms", "add_zooms", "cuts"))
     captions = _object(data.get("captions", {}), "captions")
     for key, text in captions.items():
         if not isinstance(text, str):
@@ -134,7 +144,9 @@ def _check(path: Path, data: object) -> Edits:
             if name not in edit:
                 raise EditsError(f"{where} needs {name!r}")
         _check_zoom(where, edit)
-    return Edits(path, captions, slides, zooms, add_zooms)
+    cuts = data.get("cuts", [])
+    _check_cuts(cuts)
+    return Edits(path, captions, slides, zooms, add_zooms, cuts)
 
 
 def _object(value: object, where: str, fields: tuple[str, ...] | None = None) -> dict:
@@ -168,18 +180,41 @@ def _check_slide(where: str, edit: object) -> None:
         raise EditsError(f"{where}: {e}") from None
 
 
+def _check_number(where: str, name: str, value: object, low: float, high: float) -> None:
+    if (not isinstance(value, (int, float)) or isinstance(value, bool)
+            or not low <= value <= high):  # refuses NaN too
+        raise EditsError(f"{where}: {name} must be a number from {low} to {high}, got {value!r}")
+
+
 def _check_zoom(where: str, edit: dict) -> None:
     if not isinstance(edit.get("line", ""), str):
         raise EditsError(f"{where}: line must be a narration key, got {edit['line']!r}")
     for name, (low, high) in NUMBERS.items():
-        value = edit.get(name, low)
-        if (not isinstance(value, (int, float)) or isinstance(value, bool)
-                or not low <= value <= high):  # refuses NaN too
-            raise EditsError(f"{where}: {name} must be a number from {low} to {high}, "
-                             f"got {value!r}")
+        _check_number(where, name, edit.get(name, low), low, high)
     if edit.get("scale") == 1 and edit.keys() & {"x", "y"}:
         raise EditsError(f"{where}: x and y do nothing at scale 1, which is the whole page; "
                          "leave them out or give a larger scale")
+
+
+def _check_cuts(cuts: object) -> None:
+    if not isinstance(cuts, list):
+        raise EditsError(f"cuts must be a list [...], got {cuts!r}")
+    for i, cut in enumerate(cuts, start=1):
+        where = f"cuts number {i}"
+        _object(cut, where, ("from", "to"))
+        for name in ("from", "to"):
+            if name not in cut:
+                raise EditsError(f"{where} needs {name!r}")
+            _check_number(where, name, cut[name], 0, 86400)
+        if cut["to"] < cut["from"]:
+            raise EditsError(f"{where} is backwards: it goes from {cut['from']} to {cut['to']}")
+        if cut["to"] - cut["from"] < FRAME - 1e-6:
+            raise EditsError(f"{where} is shorter than a frame, which is 1/{FPS} s")
+    ordered = sorted(enumerate(cuts, start=1), key=lambda x: x[1]["from"])
+    for (i, a), (j, b) in zip(ordered, ordered[1:]):
+        if b["from"] < a["to"]:
+            raise EditsError(f"cuts number {i} and {j} overlap; write them as one, "
+                             f"from {a['from']} to {max(a['to'], b['to'])}")
 
 
 def sections(recording: Recording) -> dict[str, tuple[float, float]]:
@@ -289,6 +324,36 @@ def _stop(zoom: Zoom, before: View, at: float) -> Zoom:
     return Zoom(zoom.start, at - zoom.start, view)
 
 
+def _make_cut(start: float, end: float, recording: Recording, clock: Clock) -> Clock:
+    """`clock` with one more cut, given in seconds from the start of the recording.
+
+    A cut may remove a whole line, but not part of one. Times can be half a frame out, which is
+    more than a person loses by copying the rounded ones that `timeline` prints.
+    """
+    zero, length = recording.trim_start, recording.end - recording.trim_start
+    if start >= length - FRAME or end > length + FRAME / 2:
+        raise _Skip(f"the recording ends at {length:.2f}")
+    chopped = [(x.key, a, b) for x in recording.lines
+               for a, b in [(x.start - zero, x.start - zero + x.duration)]
+               if any(a + FRAME / 2 < t < b - FRAME / 2 for t in (start, end))]
+    if chopped:
+        keep_from = max([start, *(b for _, a, b in chopped if a < start)])
+        keep_to = min([end, *(a for _, a, b in chopped if b > end)])
+        drop_from = min([start, *(a for _, a, _ in chopped)])
+        drop_to = max([end, *(b for _, _, b in chopped)])
+        keep = (f"cut {keep_from:.2f} to {keep_to:.2f}" if keep_to - keep_from >= FRAME
+                else f"end the cut by {keep_to:.2f} or start it at {keep_from:.2f}")
+        names = " and ".join(f"{key!r} (spoken from {a:.2f} to {b:.2f})" for key, a, b in chopped)
+        what = "it" if len(chopped) == 1 else "them"
+        raise _Skip(f"it would chop through the narration of {names}. To keep {what}, {keep}; "
+                    f"to remove {what}, cut {drop_from:.2f} to {drop_to:.2f}")
+    to = math.inf if end > length - FRAME else zero + whole_frames(end)  # no last frame left over
+    longer = Clock(tuple(sorted([*clock.cuts, (zero + whole_frames(start), to)])))
+    if longer.at(recording.end) - zero < FRAME:
+        raise _Skip("it would leave nothing of the video")
+    return longer
+
+
 def apply(recording: Recording, edits: Edits) -> Edited:
     """Make the edits to a copy of `recording`. Skipped ones leave things as recorded."""
     spans, parts, skipped = sections(recording), _find_parts(recording), []
@@ -336,6 +401,14 @@ def apply(recording: Recording, edits: Edits) -> Edited:
         except _Skip as e:
             skipped.append(f"add_zooms number {i}: {e}")
 
+    cuts, clock = [], Clock()
+    for i, cut in enumerate(edits.cuts, start=1):
+        try:
+            clock = _make_cut(cut["from"], cut["to"], recording, clock)
+            cuts.append((cut["from"], cut["to"]))
+        except _Skip as e:
+            skipped.append(f"cuts number {i} ({cut['from']} to {cut['to']}): {e}")
+
     everything = [*parts.values(), *added]
     slides = [x.item for x in everything if isinstance(x.item, Slide)]
     zooms = recording.zooms
@@ -343,7 +416,7 @@ def apply(recording: Recording, edits: Edits) -> Edited:
         zooms = _in_sequence([x.item for x in everything
                               if isinstance(x.item, Zoom) and x.change != "removed"], slides)
     return Edited(replace(recording, lines=list(lines.values()), slides=slides, zooms=zooms),
-                  everything, skipped)
+                  everything, skipped, sorted(cuts), clock)
 
 
 def warn(result: Edited, edits: Edits) -> None:
@@ -351,8 +424,8 @@ def warn(result: Edited, edits: Edits) -> None:
         print(f"showrunner: warning: skipped an edit in {edits.path}: {what}", file=sys.stderr)
 
 
-def edited(recording: Recording, edits: Edits) -> Recording:
+def edited(recording: Recording, edits: Edits) -> Edited:
     """What to build the video from. Edits that had to be skipped are reported on stderr."""
     result = apply(recording, edits)
     warn(result, edits)
-    return result.recording
+    return result

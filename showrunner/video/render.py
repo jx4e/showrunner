@@ -5,8 +5,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from .clock import FPS, Clock
+
 WIDTH, HEIGHT = 1920, 1080
-FPS = 30
 CRF = "23"
 PRESET = "medium"
 
@@ -66,14 +67,14 @@ class Overlay:
     closes: bool = False
 
 
-def _zoom_filter(zooms: Sequence[Zoom], trim_start: float, fps: int) -> str:
-    """Each coordinate is its initial value plus one eased step per zoom."""
+def _zoom_filter(zooms: Sequence[Zoom], trim_start: float, fps: int, now: str) -> str:
+    """Each coordinate is its initial value plus one eased step per zoom. `now`: the time."""
     def track(attr: str) -> str:
         value = getattr(View(), attr)
         expr = f"{value:.3f}"
         for z in zooms:
             target = getattr(z.view, attr)
-            p = f"clip((on/{fps}-({z.start - trim_start:.3f}))/{max(z.duration, 0.001):.3f},0,1)"
+            p = f"clip(({now}-({z.start - trim_start:.3f}))/{max(z.duration, 0.001):.3f},0,1)"
             expr += f"+({target - value:.3f})*{p}*{p}*(3-2*{p})"
             value = target
         return expr
@@ -83,10 +84,21 @@ def _zoom_filter(zooms: Sequence[Zoom], trim_start: float, fps: int) -> str:
 
 
 def _video_graph(zooms: Sequence[Zoom], overlays: Sequence[Overlay], first_input: int,
-                 trim_start: float, fps: int) -> list[str]:
-    """Filter chains from [0:v] to [vout]; overlays are inputs from `first_input` on."""
-    frame = _zoom_filter(zooms, trim_start, fps) if zooms else "scale=1920:1080"
-    parts = [f"[0:v]fps={fps},{frame}[v0]"]
+                 trim_start: float, fps: int, clock: Clock) -> list[str]:
+    """Filter chains from [0:v] to [vout]; overlays are inputs from `first_input` on.
+
+    The frames that are left after a cut keep their time in the recording until the camera has
+    moved. So after a cut the view is what it would have been, wherever in a zoom that is.
+    """
+    now = "in_time" if clock.cuts else f"on/{fps}"
+    frame = _zoom_filter(zooms, trim_start, fps, now) if zooms else "scale=1920:1080"
+    footage = f"fps={fps},{frame}"
+    if clock.cuts:
+        early = trim_start + 0.5 / fps  # half a frame, so that rounding can't pick the wrong one
+        cut = "+".join(f"gte(t,{a - early:.4f})*lt(t,{b - early:.4f})" for a, b in clock.cuts)
+        footage = (f"fps={fps}:start_time=0,select='not({cut})',{frame}"
+                   f",setpts=N/({fps}*TB)")
+    parts = [f"[0:v]{footage}[v0]"]
     for i, o in enumerate(overlays):
         start, length = max(0.0, o.start - trim_start), o.end - max(o.start, trim_start)
         chain = "format=rgba"
@@ -108,8 +120,11 @@ def _video_graph(zooms: Sequence[Zoom], overlays: Sequence[Overlay], first_input
 
 
 def mux(video: Path, cues: list[Cue], out: Path, trim_start: float = 0.0, fps: int = FPS,
-        zooms: Sequence[Zoom] = (), overlays: Sequence[Overlay] = ()) -> Path:
+        zooms: Sequence[Zoom] = (), overlays: Sequence[Overlay] = (),
+        clock: Clock = Clock()) -> Path:
     """Trim `video` to begin at `trim_start`, lay each cue at `cue.start - trim_start`.
+
+    `clock` cuts `video`, and `zooms` with it. `cues` and `overlays` must have been placed by it.
 
     Writes a part file then renames, so a failed mux leaves no mp4 behind. Each call has its own
     part file, so when two build the same mp4 at once the last to finish wins with a whole video.
@@ -128,7 +143,7 @@ def mux(video: Path, cues: list[Cue], out: Path, trim_start: float = 0.0, fps: i
         length = o.end - max(o.start, trim_start)
         cmd += ["-loop", "1", "-framerate", str(fps), "-t", f"{length:.3f}", "-i", str(o.path)]
 
-    parts = _video_graph(zooms, overlays, 1 + len(cues), trim_start, fps)
+    parts = _video_graph(zooms, overlays, 1 + len(cues), trim_start, fps, clock)
     if cues:
         for i, cue in enumerate(cues, start=1):
             delay = cue.start - trim_start

@@ -163,7 +163,7 @@ def test_any_edits_leave_zooms_that_can_be_played(tmp_path):
 ])
 def test_reports_an_edit_with_nothing_to_act_on(tmp_path, capsys, content, name, missing):
     found = edit(tmp_path, **content)
-    assert edits.edited(made(), found) == made()
+    assert edits.edited(made(), found).recording == made()
     err = capsys.readouterr().err
     assert name in err and missing in err and str(found.path) in err and err.count("\n") == 1
 
@@ -246,6 +246,16 @@ TITLE = '"component": "title"'
     ('{"add_zooms": [{"line": "a"}]}', "add_zooms number 1 needs 'scale'"),
     ('{"add_zooms": [{"line": "a", "scale": 2}, {"scale": 2}]}', "number 2 needs 'line'"),
     ('{"add_zooms": [{"line": "a", "scale": 2, "remove": true}]}', "can't have 'remove'"),
+    ('{"cuts": {"from": 1, "to": 2}}', "cuts must be a list"),
+    ('{"cuts": [[1, 2]]}', "cuts number 1 must be an object"),
+    ('{"cuts": [{"from": 1}]}', "cuts number 1 needs 'to'"),
+    ('{"cuts": [{"from": 1, "to": 2, "line": "a"}]}', "can't have 'line'; choose from: from, to"),
+    ('{"cuts": [{"from": -1, "to": 2}]}', "from must be a number from 0"),
+    ('{"cuts": [{"from": 0, "to": "2"}]}', "to must be a number"),
+    ('{"cuts": [{"from": 3, "to": 2}]}', "number 1 is backwards: it goes from 3 to 2"),
+    ('{"cuts": [{"from": 2, "to": 2.01}]}', "shorter than a frame"),
+    ('{"cuts": [{"from": 5, "to": 9}, {"from": 1, "to": 2}, {"from": 3, "to": 6}]}',
+     "cuts number 3 and 1 overlap; write them as one, from 3 to 9"),
 ])
 def test_refuses_a_file_with_a_mistake_in_it(tmp_path, text, message):
     path = tmp_path / "shown.edits.json"
@@ -279,7 +289,82 @@ def test_timeline_shows_references_times_and_edits(tmp_path):
         '         +1.00  b/zoom1: scale 2, x 480, y 270, seconds 0.7',
         '         +2.00  zoom: scale 1, x 960, y 540, seconds 0.7 [added]',
         '  10.00  c: "Gamma.", 2.00 s',
-        '         +0.00  c/slide1: title {"heading": "New", "subtitle": ""}, 2.50 s [edited]']
+        '         +0.00  c/slide1: title {"heading": "New", "subtitle": ""}, 2.50 s [edited]',
+        '  13.00  (end)']
+
+
+def cut_up(tmp_path, *cuts, **changes):
+    recording = made(**changes)
+    return recording, apply(recording, edit(
+        tmp_path, cuts=[{"from": a, "to": b} for a, b in cuts]))
+
+
+def test_cuts_are_in_the_times_of_the_recording_whatever_else_is_cut(tmp_path):
+    recording, result = cut_up(tmp_path, (9, 10), (0, 1), (4, 7), (12, 13))
+    assert not result.skipped and result.recording == recording
+    at = [result.clock.at(x.start) - recording.trim_start for x in recording.lines]
+    assert at == pytest.approx([1, 3, 5.001])
+    assert result.clock.at(recording.end) - recording.trim_start == pytest.approx(7)
+
+
+@pytest.mark.parametrize("cut,message", [
+    # line a is spoken from 2 to 4, b from 7 to 9 and c from 10 to 12
+    ((3, 6), "the narration of 'a' (spoken from 2.00 to 4.00). To keep it, cut 4.00 to 6.00; "
+             "to remove it, cut 2.00 to 6.00"),
+    ((5, 8), "To keep it, cut 5.00 to 7.00; to remove it, cut 5.00 to 9.00"),
+    ((3, 8), "'a' (spoken from 2.00 to 4.00) and 'b' (spoken from 7.00 to 9.00). To keep them, "
+             "cut 4.00 to 7.00; to remove them, cut 2.00 to 9.00"),
+    ((2.5, 3), "To keep it, end the cut by 2.00 or start it at 4.00; to remove it, "
+               "cut 2.00 to 4.00"),
+    ((12, 13.5), "the recording ends at 13.00"),
+    ((20, 30), "the recording ends at 13.00"),
+    ((0, 13), "it would leave nothing of the video"),
+])
+def test_a_cut_that_cannot_be_made_is_left_out(tmp_path, cut, message):
+    recording, result = cut_up(tmp_path, cut)
+    assert len(result.skipped) == 1 and message in result.skipped[0]
+    assert result.skipped[0].startswith(f"cuts number 1 ({cut[0]} to {cut[1]}): ")
+    assert not result.cuts and not result.clock.cuts
+    for a, b in [(4, 7), (2, 9)]:  # what the messages say does work
+        assert not cut_up(tmp_path, (a, b))[1].skipped
+
+
+def test_times_can_be_copied_from_the_timeline_although_it_rounds_them(tmp_path):
+    lines = [Line("a", "Alpha.", 3.004, 2.004), Line("b", "Beta.", 7.996, 2.0)]
+    _, result = cut_up(tmp_path, (0, 2), (4.01, 7), (8.99, 13.01), lines=lines, end=14.006)
+    assert not result.skipped
+    assert result.clock.at(14.006) - 1 == pytest.approx(4, abs=0.04)
+
+
+def test_timeline_shows_cuts_both_clocks_and_quiet_waits(tmp_path):
+    lines = [Line("a", "Alpha.", 3.0, 2.0), Line("b", "Beta.", 11.0, 2.0),
+             Line("c", "Gamma.", 13.5, 1.0)]
+    recording, result = cut_up(
+        tmp_path, (0, 1.5), (5, 9), (12.25, 14), lines=lines, end=17.0,
+        slides=[slide("Open", 1.0, 2.9)],
+        zooms=[Zoom(3.5, 0.7, IN), Zoom(5.5, 1.0, View()), Zoom(7.0, 0.5, IN)])
+    assert describe(recording, result).splitlines() == [
+        '   0.00  (start)',
+        '         +0.00  (start)/slide1: title {"heading": "Open", "subtitle": ""}, 1.90 s '
+        '[0.40 s left]',
+        '   0.00  cut until 1.50, 1.50 s',
+        '   2.00  a: "Alpha.", 2.00 s [0.50 in the video]',
+        '         +0.50  a/zoom1: scale 2, x 480, y 270, seconds 0.7',
+        '   4.00  quiet until 10.00, 6.00 s [2.00 s left]',
+        '         +2.50  a/zoom2: scale 1, x 960, y 540, seconds 1 [0.50 s left]',
+        '   5.00  cut until 9.00, 4.00 s',
+        '         +4.00  a/zoom3: scale 2, x 480, y 270, seconds 0.5 [cut]',
+        '  10.00  b: "Beta.", 2.00 s [4.50 in the video]',
+        '  12.25  cut until 14.00, 1.75 s',
+        '  12.50  c: "Gamma.", 1.00 s [cut]',
+        '  13.50  quiet until 16.00, 2.50 s [2.00 s left]',
+        '  16.00  (end) [8.77 in the video]']
+
+
+def test_a_silent_slide_is_not_a_quiet_wait():
+    plain = apply(made(slides=[]), edits.Edits(None))
+    assert "quiet until 7.00, 3.00 s" in describe(made(slides=[]), plain)
+    assert "quiet" not in describe(made(), apply(made(), edits.Edits(None)))
 
 
 @pytest.fixture
@@ -297,14 +382,14 @@ def home(tmp_path, monkeypatch):
 @pytest.mark.parametrize("command", ["record", "render", "timeline"])
 def test_a_mistake_stops_every_command_before_it_starts(home, monkeypatch, capsys, command):
     (paths.DEMOS_DIR / "shown.py").write_text("raise SystemExit('the script was run')")
-    (paths.DEMOS_DIR / "shown.edits.json").write_text('{"cuts": []}')
+    (paths.DEMOS_DIR / "shown.edits.json").write_text('{"cut": []}')
     old = paths.MEDIA_DIR / "demos" / "shown" / "shown.dry.mp4"
     old.parent.mkdir(parents=True)
     old.write_bytes(b"old")
     monkeypatch.setattr(runner, "sync_playwright", lambda: pytest.fail("browser launched"))
     assert cli.main([command, "shown", "--dry-run"]) == 2
     out, err = capsys.readouterr()
-    assert not out and "can't have 'cuts'" in err and "Traceback" not in err
+    assert not out and "can't have 'cut'" in err and "Traceback" not in err
     assert old.read_bytes() == b"old" and not (old.parent / "error.txt").exists()
 
 

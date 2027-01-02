@@ -46,7 +46,8 @@ def rebuild(out_dir: Path, name: str, dry_run: bool, changes: edits.Edits,
         browser = pw.chromium.launch(args=LAUNCH_ARGS)  # draws text as `record` does
         try:
             _warn_about_footage(browser, recording.colors, read_colors(browser, work, theme))
-            return compose(browser, work, edits.edited(recording, changes), theme,
-                           out_dir / f"{name}{'.dry' if dry_run else ''}.mp4")
+            result = edits.edited(recording, changes)
+            return compose(browser, work, result.recording, theme,
+                           out_dir / f"{name}{'.dry' if dry_run else ''}.mp4", result.clock)
         finally:
             browser.close()
