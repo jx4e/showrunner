@@ -144,7 +144,7 @@ type = "text"
 default = ""
 ```
 
-`component.html` uses them in `${ }`, which holds any JavaScript expression. Values are escaped, and ``html`...` `` makes markup inside an expression:
+`component.html` uses them in `${ }`, which holds any JavaScript expression. Values are escaped, dicts keep the order the demo wrote them in, and ``html`...` `` makes markup inside an expression:
 
 ```html
 <div id="o" class="card">

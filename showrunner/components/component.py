@@ -61,10 +61,18 @@ class Component:
         defaults = {name: x["default"] for name, x in self.settings.items() if "default" in x}
         source = self.html.read_text(encoding="utf-8")
         try:
-            return page.evaluate(FILL_JS.read_text(), [source, defaults | self.check(given)])
+            settings = {name: _in_pairs(x) for name, x in (defaults | self.check(given)).items()}
+            return page.evaluate(FILL_JS.read_text(), [source, settings])
         except Error as e:
             raise ComponentError(f"{self.html} can't be filled in: "
                                  f"{e.message.splitlines()[0]}") from e
+
+
+def _in_pairs(value):
+    """`value` with its dicts written as fill.js reads them, which keeps their order."""
+    if isinstance(value, dict):
+        return {"pairs": [[key, _in_pairs(x)] for key, x in value.items()]}
+    return [_in_pairs(x) for x in value] if isinstance(value, list) else value
 
 
 def find_component(name: str) -> Component:

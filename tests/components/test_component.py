@@ -98,6 +98,25 @@ def test_values_are_escaped_wherever_they_go(steps, browser):
     assert page.locator("i").text_content() == "\\n 0"  # the rest of the HTML is left as written
 
 
+def test_dicts_keep_their_order(steps, browser):
+    """A chart's bars are drawn in this order, and JavaScript would put years first, sorted."""
+    (steps / "component.html").write_text(
+        "${Object.entries(bars).map(([k, v]) => `${k}=${v} `)}"
+        "${items.map((x) => `${x.name}: ${Object.keys(x.by)}`)}")
+    filled = find_component("steps").fill(browser.new_page(), {
+        "bars": {"b": 0, 2024: 1, "2023": 2, "a": 3},
+        "items": [{"name": "nested", "by": {"2": 0, "1": 0}}]})
+    assert filled == "b=0 2024=1 2023=2 a=3 nested: 2,1"
+
+
+def test_title_has_no_space_between_its_tags(browser):
+    """It would show in a theme that takes the card out of its flex layout."""
+    title, page = find_component("title"), browser.new_page()
+    assert [title.fill(page, x).strip() for x in ({"heading": "A"}, {"heading": "A", "subtitle": "B"})
+            ] == ['<div id="o" class="card"><h1>A</h1></div>',
+                  '<div id="o" class="card"><h1>A</h1><p>B</p></div>']
+
+
 def test_mistake_in_the_html_names_the_file(steps, browser):
     (steps / "component.html").write_text("<p>${itmes}</p>")
     with pytest.raises(ComponentError, match=r"steps/component.html.*itmes is not defined"):
