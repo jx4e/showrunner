@@ -129,7 +129,9 @@ def frames(slide, count=45):
     ("-12%", "0%", "-11%"), ("\u2212$1,000", "$0", "\u2212$875"), ("1.234.567,8 €", "0,0 €",
                                                          "1.080.246,8 €"),
     ("1 234 567", "0", "1 080 246"), ("12,34,567", "0", "10,80,246"), ("3.141", "0.000", "2.748"),
-    ("+1000000 users", "+0 users", "+875000 users"), ("0", "0", "0"), ("1.5M", "0.0M", "1.3M")])
+    ("+1000000 users", "+0 users", "+875000 users"), ("0", "0", "0"), ("1.5M", "0.0M", "1.3M"),
+    (".05", ".00", ".04"), ("$.99", "$.00", "$.87"), ("-.50", ".00", "-.44"),
+    ("Rs.500", "Rs.0", "Rs.438")])
 def test_number_counts_in_the_format_of_its_value(at, value, early, halfway):
     shown = [text for text, _ in frames(at("number", {"value": value, "count": True}))]
     assert shown[0] == early and shown[18] in (halfway, shown[17], shown[19])
@@ -183,6 +185,15 @@ def test_number_stays_on_one_line_inside_the_slide(at, browser, tmp_path, themed
         const size = parseFloat(getComputedStyle(document.querySelector('.shown')).fontSize);
         return [r.left, r.right, r.height / size] })()""")
     assert 199 <= left and right <= 1721 and lines == pytest.approx(1.3, abs=0.05)
+
+
+@pytest.mark.parametrize("value", ["1,234,567%", "12,500 MWh", "100% \u2192 50%", "$4,000,000 \u2192 $0",
+                                   "COMMUNITY", "1億2000万円", "98%のお客様が満足しています"])
+@pytest.mark.parametrize("variables", ["--font: Verdana", "--font: Arial Black",
+                                       "--heading-size: 160px"])
+def test_number_fits_whatever_its_characters(browser, tmp_path, themed, value, variables):
+    """Verdana is about as wide as fonts get, and its % is nearly twice as wide as its digits."""
+    draw(browser, tmp_path, "number", {"value": value, "count": True}, theme=themed(variables))
 
 
 def test_a_label_that_is_too_long_stops_with_an_error(browser, tmp_path):

@@ -291,7 +291,7 @@ Remaining characters (usage counter can lag; treat as an upper bound):
 | `no slide component ...` / `slide has no setting ...` / `slide needs ...` / `... must be text` | A `demo.slide` or `demo.title` call is wrong: the message names the valid choices |
 | `skipped an edit in ...` | The narration line, slide or zoom it names isn't in this recording, or the time is too late or under a slide, or a step is past its slide's end. Run `showrunner timeline <name>` and fix or remove the edit |
 | `... .edits.json: ...` and nothing was made | A mistake in the edits file: the message names the entry and what is allowed |
-| `slide N of the video (...): its text doesn't fit on the slide` | Too many or too long bullets, or a long label, for this theme. Cut words first, or split the slide in two |
+| `slide N of the video (...): its text doesn't fit on the slide` | Too many or too long bullets, or a long label, for this theme. Cut words first, or split the slide in two. The recording was kept: shorten the text in `<name>.edits.json` and run `showrunner render <name>` (add `--dry-run` for a dry run), and change the demo script to match. Splitting a slide needs a new `record` |
 | `... slide: step N is set to ...` / `steps is a list of N ...` / `steps: number N ...` | The `steps` of that `demo.slide` are past its end, more than it has, or out of order. Fix or leave out the time; the rest are spread |
 | `no theme ...` / `theme ... couldn't load` | Wrong theme name, or `theme.css` points at a font or image that isn't in its folder |
 | Long silence in the final | A slow step without narration over it; extend the line covering it |

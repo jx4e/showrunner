@@ -106,7 +106,7 @@ demo.slide("number", key="result", value="$1,234.50", label="saved a month", cou
 - **`bullets`** shows the items one at a time. About six short ones fit.
 - **`number`** shows `value` exactly as you write it. `count=True` makes it count up from 0 when it is one number, with any text before and after it, such as `"-12%"` or `"50x"`. Anything else, such as `"3 in 4"`, just appears. `label` is optional.
 
-Both stay clear of the captions. If the text doesn't fit on the slide in your theme, making the video stops with an error, in a dry run too.
+Both stay clear of the captions. If the text doesn't fit on the slide in your theme, making the video stops with an error, in a dry run too. The recording is kept, so you can shorten the text in an [edit](#edits) and run `showrunner render` instead of recording again.
 
 A slide that builds up in steps, such as one bullet at a time, spreads them evenly over the narration line, or over the slide's own length if nothing is spoken, and leaves the last a second to be read where it can. To time some of them yourself, pass `steps=`, in seconds from the slide's start: `steps=[None, None, 4]` sets the third, and the others are still spread around it. The title card has no steps. A `number` appears, and starts to count, at its first. A time that is out of order or past the slide's end, or more times than there are steps, stops the recording as that slide starts.
 
