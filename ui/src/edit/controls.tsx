@@ -15,7 +15,7 @@ import { usePolled } from '../server';
 import { HEIGHT, WIDTH } from './player';
 import type { EditSession } from './session';
 import { clock, usePlayer } from './Stage';
-import { type Change, type Cut, type EditState, type Field, type Line, type Place, scaleLabel, SECONDS, type SlidePart, type Span, zoomId, type ZoomPart } from './state';
+import { type Change, type Cut, type EditState, type Field, type Line, type Place, scaleLabel, SECONDS, sentence, type SlidePart, type Span, zoomId, type ZoomPart } from './state';
 
 interface Props { session: EditSession; state: EditState }
 
@@ -32,11 +32,46 @@ function Part({ session, title, children }: { session: EditSession; title: strin
   </section>;
 }
 
-function LinePart({ session, line, captions }: { session: EditSession; line: Line; captions: boolean }) {
+const tenths = (seconds: number) => (Math.round(seconds * 10) / 10).toFixed(1);
+
+/** How long the line takes now, and what the video does about that. */
+function LineLength({ state, line }: { state: EditState; line: Line }) {
+  const before = line.end - line.start, { length, removed, held } = line;
+  const stays = before - length - removed;  // of the pause that it leaves
+  const isSame = Math.abs(length - before) < 0.05;
+  return <div className="field">
+    <Text as="p" data-testid="length">{line.isEstimate ? 'About ' : ''}{tenths(length)} s{line.isEstimate && ', estimated from the words'}.{!isSame && ` It was ${tenths(before)} s.`}</Text>
+    {line.isCut ? <Hint>This line is cut out of the video.</Hint>
+      : state.working ? <Hint>Working out how the video makes room for it.</Hint>
+        : line.warning ? <Banner status="warning" title="It would be better to record this again" description={sentence(line.warning)} />
+          : !isSame && <Hint>
+            {removed > 0.05 && `${tenths(removed)} s of the pause it leaves are taken out. `}
+            {stays > 0.25 && `${tenths(stays)} s of the pause stay, as something moves then or needs time to be seen.`}
+            {held > 0 && (line.heldOnSlide ? `The slide stays for ${tenths(held)} s longer.` : `The picture is held still for ${tenths(held)} s, until the line is over.`)}
+            {length > before && !held && 'It runs on into the quiet time after it. The picture stays as it was.'}
+          </Hint>}
+  </div>;
+}
+
+function LinePart({ session, state, line }: Props & { line: Line }) {
+  const at: Place = ['narration', line.key], text = session.value(at, line.text, line.recorded);
+  const set = (next: string) => session.edit([at, next === line.recorded ? null : next]);
+  const { player, speaking } = session, { hearing } = usePlayer(player);
+  const isNew = text !== line.recorded, isHeard = line.sound !== '' && hearing === line.sound;
+  const canListen = line.sound !== '' || (line.characters > 0 && !state.speech.problem);
   return <Part session={session} title="Narration line">
-    <Text as="p">{line.text}</Text>
-    <Hint>What is said can't be changed here. To change it, ask Claude to, or write the new words in the edits file.</Hint>
-    {captions && <div><Button size="sm" label="Change its caption" onClick={() => session.select({ lane: 'caption', id: line.key })} /></div>}
+    <TextArea label="Words to say" description={state.captions ? 'The caption shows them too. Saving costs nothing.' : 'Saving costs nothing.'} rows={5} value={text} onChange={set} />
+    <LineLength state={state} line={line} />
+    {session.kind === 'dry' ? <Hint>A dry run has no sound and never spends credits.</Hint>
+      : line.characters > 0 && <Hint>{line.sound ? `It will be spoken again when you render, to sound right beside the new words: ${line.characters} characters. Until then you hear the recording.`
+        : `The new words aren't generated yet. They take ${line.characters} characters of your ElevenLabs credits. You are asked first.`}</Hint>}
+    <div className="buttons">
+      {canListen && <Button size="sm" label={speaking === line.key ? 'Generating' : isHeard ? 'Stop' : line.sound ? 'Listen' : 'Generate and listen'}
+        isDisabled={speaking !== '' || (state.render?.running && !line.sound)} onClick={() => void session.listen(line.key)} />}
+      {isNew && <Button size="sm" label="Use the recorded words" onClick={() => set(line.recorded)} />}
+      {state.captions && <Button size="sm" label="Change its caption" onClick={() => session.select({ lane: 'caption', id: line.key })} />}
+    </div>
+    {state.captions && line.caption !== line.text && <Hint>Its caption is different: {line.caption || 'none is shown'}</Hint>}
   </Part>;
 }
 
@@ -209,7 +244,7 @@ export function Controls({ session, state }: Props) {
   if (selected) {
     const { lane, id } = selected, key = lane + id;
     const line = state.lines.find((x) => x.key === id);
-    if (lane === 'line' && line) return <LinePart key={key} session={session} line={line} captions={state.captions} />;
+    if (lane === 'line' && line) return <LinePart key={key} session={session} state={state} line={line} />;
     if (lane === 'caption' && line) return <CaptionPart key={key} session={session} line={line} />;
     const slide = lane === 'slide' && state.slides.find((x) => x.ref === id);
     if (slide) return <SlideEditor key={key} session={session} slide={slide} />;

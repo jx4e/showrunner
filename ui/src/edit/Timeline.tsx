@@ -27,7 +27,7 @@ function lanes(state: EditState): [title: string, items: Item[]][] {
   const until = (start: number) => Math.min(length, ...[...camera, ...state.slides.map((s) => s.start)].filter((t) => t > start + 0.01));
   const uncut = state.quiet.filter((q) => !state.cuts.some((c) => c.from < q.end && c.to > q.start));
   return [
-    ['Narration', state.lines.map((x) => ({ ...x, lane: 'line', id: x.key, label: x.text, isGone: x.isCut, at: x.start + 0.01 }))],
+    ['Narration', state.lines.map((x) => ({ ...x, lane: 'line', id: x.key, label: x.text, isGone: x.isCut, isChanged: x.text !== x.recorded, at: x.start + 0.01 }))],
     ['Slides', state.slides.map((x) => ({ ...x, lane: 'slide', id: x.ref, isGone: x.isCut, isChanged: x.change !== '',
       label: String(x.fields.find((f) => typeof f.value === 'string' && f.value)?.value ?? x.component), at: Math.max(x.start, x.end - 0.4) }))],
     ['Captions', !state.captions ? [] : state.lines.map((x) => ({ ...x, lane: 'caption', id: x.key, label: x.caption || 'No caption', isGone: x.isCut || !x.caption,
@@ -84,11 +84,11 @@ function Ruler({ player, length }: { player: Player; length: number }) {
     player.seek((e.clientX - box.left) / box.width * length);
   };
   const step = (e: KeyboardEvent) => {
-    const to = { ArrowLeft: at - (e.shiftKey ? 1 : 0.1), ArrowRight: at + (e.shiftKey ? 1 : 0.1), PageDown: at - 5, PageUp: at + 5, Home: 0, End: length }[e.key];
-    if (to === undefined) return;
+    const by = { ArrowLeft: e.shiftKey ? -1 : -0.1, ArrowRight: e.shiftKey ? 1 : 0.1, PageDown: -5, PageUp: 5, Home: -Infinity, End: Infinity }[e.key];
+    if (!by) return;
     e.preventDefault();
     player.pause();
-    player.seek(to);
+    player.step(by);
   };
   return <>
     <div className="ruler" ref={ruler} role="slider" tabIndex={0} aria-label="Moment" aria-valuemin={0} aria-valuemax={Math.round(length * 10) / 10}
@@ -120,6 +120,8 @@ export function Timeline({ session, state }: { session: EditSession; state: Edit
         <Ruler player={session.player} length={length} />
         {rows.map(([title, items]) => <Row key={title} title={title} items={items} session={session} length={length} />)}
         {state.cuts.map((c, i) => <div key={i} className="cutout" style={{ left: `${c.from / length * 100}%`, width: `${(c.to - c.from) / length * 100}%` }} />)}
+        {state.pauses.map((p) => <div key={p.start} className="cutout pause" style={{ left: `${p.start / length * 100}%`, width: `${(p.end - p.start) / length * 100}%` }} />)}
+        {state.plan.holds.map((h) => <div key={h.at} className="hold" style={{ left: `${h.at / length * 100}%` }} />)}
       </div>
     </div>
   </section>;

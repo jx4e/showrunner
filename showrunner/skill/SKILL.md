@@ -208,8 +208,9 @@ and edit themes themselves, in `showrunner app` under Themes. To make one:
 ## Small changes to a finished video
 
 The user can make most of these changes themselves, with a live preview: `showrunner app`, then the video, then
-**Edit**. Offer that when they want to try things out. It runs until stopped, so leave starting it to them. It writes the
-same edits file as below (but not new narration, callouts, spotlights, steps, a slide's step times or a chart's values, which only go in the file, and never images), so read the file again before you change it. It only edits demos in `~/.showrunner/demos/`: one
+**Edit**. Offer that when they want to try things out. It runs until stopped, so leave starting it to them. There they can also reword narration, listen to
+a line before rendering, and see and agree to its cost themselves. It writes the
+same edits file as below (but not callouts, spotlights, steps, a slide's step times or a chart's values, which only go in the file, and never images), so read the file again before you change it. It only edits demos in `~/.showrunner/demos/`: one
 recorded by path has its edits beside its script, for `showrunner render <path>`.
 
 To change what a line says, to reword a caption, a callout or a slide, to remove a callout, spotlight or set of steps, to change the theme, to retime a slide's steps or a set's markers, to change, add or remove a zoom, or to cut out a wait, don't record again. Put the change in
@@ -254,7 +255,7 @@ exit code 2 and says how many characters it needs, including the two neighbourin
 tone. `timeline` shows the same number, or says that the recording is too old for new wording. Tell the user the number, ask, and only after they say yes run the same command
 with `--generate N`, with N as printed. Never add `--generate` unasked, and never with a higher number. If no number is asked for, the
 audio is cached and it is free. Change all the lines you mean to before asking, as neighbours are then paid for once. For a dry run's video, nothing is
-generated and lengths are estimates.
+generated and lengths are estimates. The user may have agreed in the app and generated some lines already; those are cached and aren't counted.
 
 Record again instead, with the new words in NARRATION and without the edit, if `render` or `timeline` warns that
 the picture `stands still` and may look frozen and the line can't be shorter, or if the steps on screen change too.

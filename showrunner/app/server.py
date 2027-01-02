@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .. import paths
 from ..components.component import ComponentError, find_component
+from ..recording import voiceover
 from ..recording.saved import Recording
 from ..themes.editor import MAX_UPLOAD, TITLE, Editor
 from ..themes.theme import BASE_CSS, ThemeError
@@ -17,7 +18,7 @@ from .library import Library
 from .preview import overlay_page, times
 from .renders import Renders
 from .theme_library import ThemeLibrary
-from .video_editor import ERRORS, VideoEditors
+from .video_editor import ERRORS, VideoEditors, credits_left
 
 
 class _Handler(Handler):
@@ -46,6 +47,8 @@ class _Handler(Handler):
                 self._recorded(name, kind, lambda x: next(
                     (image for slide in x.slides for image in slide.images if image.name == file),
                     None), sandbox=True)
+            case ["voice", name]:
+                self.file(voiceover.CACHE_DIR, name)
             case ["overlay", theme, version, component]:
                 self._page(lambda: overlay_page(theme, version, component))
             case ["component", name]:
@@ -81,8 +84,10 @@ class _Handler(Handler):
             body = self.body(MAX_UPLOAD * 4 // 3 + MAX_BODY if upload else MAX_BODY)
             match path.split("/")[1:]:
                 case ["edit", name, kind, ("change" | "undo" | "redo" | "reset" | "render"
-                                           | "cancel") as what]:
+                                           | "cancel" | "speak") as what]:
                     return self._edit(name, kind, what, body)
+                case ["credits"]:
+                    return credits_left()
                 case ["steps"]:
                     return {"times": times(body["count"], body["set"], body["length"],
                                            body["speech"])}
@@ -134,6 +139,10 @@ class _Handler(Handler):
         try:
             if what == "change":
                 return editor.change(kind, body["changes"], body["version"])
+            if what == "render":
+                return editor.render(kind, body.get("allowed", 0))
+            if what == "speak":
+                return editor.speak(kind, body["line"], body["allowed"])
             return getattr(editor, what)(kind)
         except ERRORS as e:
             raise ValueError(str(e)) from e

@@ -1,8 +1,8 @@
 """Builds videos for the page, each in a process of its own so that it can be stopped half way.
 
 That process runs until its input ends. The app closes that to cancel, and the system does if the
-app is gone, however it went, so a render never outlives the app. Nothing here can spend credits:
-it allows `rebuild` none, so new wording is used if its audio is cached and refused if it isn't.
+app is gone, however it went, so a render never outlives the app. It can spend credits on new
+wording, but only as many characters as the user agreed to: `rebuild` stops first if it needs more.
 """
 import json
 import os
@@ -32,8 +32,9 @@ class Render:
     """One video being built, and how that went."""
 
     def __init__(self, out_dir: Path, name: str, dry_run: bool, changes: edits.Edits,
-                 text: bytes | None, version: str):
-        """`text` and `version` are the edits file's, which may change while this runs."""
+                 text: bytes | None, version: str, allowed: int):
+        """`text` and `version` are the edits file's, which may change while this runs. `allowed`:
+        the most characters to generate."""
         self.out_dir, self.name, self.dry_run = out_dir, name, dry_run
         self.path, self.version = changes.path, version
         self.what, self.part, self.error = "Starting", 0.0, ""
@@ -47,7 +48,7 @@ class Render:
         self.process = subprocess.Popen(
             # -P: don't import from the folder the app was started in
             [sys.executable, "-P", "-m", "showrunner.app.renders", str(out_dir), name,
-             "dry" if dry_run else "real", str(copy)],
+             "dry" if dry_run else "real", str(copy), str(allowed)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.errors, text=True,
             env=os.environ | {"TMPDIR": str(self.work)}, start_new_session=True)
         self.follower = threading.Thread(target=self._follow, daemon=True)
@@ -116,12 +117,13 @@ class Renders:
         self.closed = False
 
     def start(self, out_dir: Path, name: str, dry_run: bool, changes: edits.Edits,
-              text: bytes | None, version: str) -> None:
+              text: bytes | None, version: str, allowed: int = 0) -> None:
         with self.lock:
             last = self.all.get((out_dir, dry_run))
             if self.closed or last and last.running:  # pressed twice, or in two windows
                 return
-            self.all[out_dir, dry_run] = Render(out_dir, name, dry_run, changes, text, version)
+            self.all[out_dir, dry_run] = Render(out_dir, name, dry_run, changes, text, version,
+                                                allowed)
 
     def cancel(self, out_dir: Path, dry_run: bool) -> None:
         if render := self.all.get((out_dir, dry_run)):
@@ -150,7 +152,7 @@ def _stop_when_input_ends() -> None:
     os.killpg(0, signal.SIGKILL)
 
 
-def explain(e: Exception, name: str) -> str:
+def explain(e: Exception) -> str:
     """What went wrong, in words that say what to do about it."""
     if isinstance(e, subprocess.CalledProcessError):
         why = [x for x in str(e.stderr or "").splitlines() if x.strip()]
@@ -163,11 +165,10 @@ def explain(e: Exception, name: str) -> str:
     if isinstance(e, PlaywrightError) and "Executable doesn't exist" in e.message:
         return "Chromium isn't installed for showrunner. Run `showrunner setup`."
     if isinstance(e, reword.NeedsGoAhead):
-        return ("The new wording in the edits file hasn't been generated yet, which costs ElevenLabs "
-                f"credits. To see how many, run `showrunner render {name}`. It stops before "
-                "it spends any.")
+        return ("The new wording needs more ElevenLabs characters than you agreed to, so nothing "
+                "was generated. Try again to see how many.")
     if isinstance(e, (ThemeError, ComponentError, CalloutError, saved.RecordingError, saved.Busy,
-                      edits.EditsError, MissingSettings)):
+                      edits.EditsError, MissingSettings, reword.VoiceFailed)):
         text = str(e)
         return f"{text[0].upper()}{text[1:].rstrip(chr(46))}."
     if isinstance(e, OSError) and e.strerror:
@@ -175,17 +176,17 @@ def explain(e: Exception, name: str) -> str:
     return f"Something went wrong: {type(e).__name__}: {e}"
 
 
-def main(out_dir: str, name: str, kind: str, changes: str) -> None:
+def main(out_dir: str, name: str, kind: str, changes: str, allowed: str) -> None:
     def say(**what: object) -> None:
         print(json.dumps(what), flush=True)
 
     threading.Thread(target=_stop_when_input_ends, daemon=True).start()
     try:
         rebuild(Path(out_dir), name, kind == "dry", edits.load(Path(changes)),
-                report=lambda what, part: say(what=what, part=part))
+                allowed=int(allowed), report=lambda what, part: say(what=what, part=part))
         say(done=True)
     except Exception as e:  # noqa: BLE001
-        say(error=explain(e, name))
+        say(error=explain(e))
     finally:
         shutil.rmtree(Path(changes).parent, ignore_errors=True)  # in case the app is gone
 

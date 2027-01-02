@@ -107,8 +107,9 @@ def test_a_line_or_slide_that_is_cut_out_is_not_what_comes_next(paced, changes):
     clock = Clock(((4.9, 6.1),))
     result = paced(6.0, clock=clock, **changes)  # c starts 6.3 s after a, without the cut
     assert result.clock == clock and not result.warnings
-    ((at, _),) = paced(7.0, clock=clock, **changes).clock.holds
-    assert at > 9
+    result = paced(7.0, clock=clock, **changes)
+    ((at, _),) = result.clock.holds
+    assert at > 9 and result.held == {"a": result.clock.holds[0]}
 
 
 @pytest.mark.parametrize("changes,at", [

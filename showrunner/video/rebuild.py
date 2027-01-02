@@ -47,7 +47,7 @@ def recorded_voice(recording: saved.Recording) -> Preset:
 
 
 def _find_voices(recording: saved.Recording, dry_run: bool, changes: edits.Edits,
-                 allowed: int) -> tuple[reword.Voices, int]:
+                 allowed: int, report: Report | None) -> tuple[reword.Voices, int]:
     """Audio for the new wording in `changes`, and how many characters were generated for it."""
     rows = edits.to_speak(recording, changes)
     if dry_run or not rows:
@@ -56,6 +56,8 @@ def _find_voices(recording: saved.Recording, dry_run: bool, changes: edits.Edits
     new = reword.missing(rows, preset)
     reword.check_allowed(new, preset, allowed, "the new wording needs "
                          + reword.cost(new, changes.narration))
+    if new and report:
+        report("Generating the narration", 0.0)
     return reword.speak(rows, preset), reword.characters(new)
 
 
@@ -75,7 +77,7 @@ def _rebuild(out_dir: Path, name: str, dry_run: bool, changes: edits.Edits,
              report: Report | None) -> tuple[Path, int]:
     recording = load_kept(out_dir, name, dry_run)
     theme = find_theme(theme_name or changes.theme or recording.theme)
-    voices, generated = _find_voices(recording, dry_run, changes, allowed)
+    voices, generated = _find_voices(recording, dry_run, changes, allowed, report)
     with tempfile.TemporaryDirectory(prefix="showrunner-") as tmp, sync_playwright() as pw:
         work = Path(tmp)
         browser = pw.chromium.launch(args=LAUNCH_ARGS)  # draws text as `record` does

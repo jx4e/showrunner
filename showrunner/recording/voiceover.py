@@ -11,6 +11,7 @@ import subprocess
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -52,8 +53,9 @@ def require_settings(preset: Preset) -> None:
     if not preset.voice_id:
         missing.append("SHOWRUNNER_VOICE_ID")
     if missing:
-        raise MissingSettings(f"{' and '.join(missing)} not set; add to {ENV_FILE}, "
-                              "or use --dry-run to record without audio")
+        raise MissingSettings(f"{' and '.join(missing)} not set; add to {ENV_FILE} (and start "
+                              "`showrunner app` again if it is open), or use --dry-run to record "
+                              "without audio")
 
 
 def is_dry_run() -> bool:
@@ -64,7 +66,56 @@ def estimate_duration(text: str) -> float:
     return max(1.0, len(text.split()) / WORDS_PER_SEC)
 
 
+def credits_left() -> tuple[int, int]:
+    """How many characters are left, and how many there were. Costs nothing."""
+    from elevenlabs import ElevenLabs
+
+    found = ElevenLabs(timeout=10).user.subscription.get()  # key from ENV_FILE, loaded above
+    return found.character_limit - found.character_count, found.character_limit
+
+
+def why_failed(e: Exception) -> str:
+    """What went wrong with a call to ElevenLabs, in plain words.
+
+    The API key is never in it. HTTP libraries quote a header they can't send, and the page, the
+    terminal and error.txt all show this.
+    """
+    import httpx
+
+    if isinstance(e, (httpx.LocalProtocolError, UnicodeEncodeError)):
+        return f"ELEVENLABS_API_KEY in {ENV_FILE} can't be a key; copy it again"
+    if isinstance(e, httpx.TransportError):
+        return "ElevenLabs couldn't be reached; check your internet connection"
+    body = getattr(e, "body", None)
+    detail = body.get("detail") if isinstance(body, dict) else None
+    detail = detail if isinstance(detail, dict) else {"message": detail}
+    status, kind = getattr(e, "status_code", None), detail.get("status")
+    said = detail.get("message") if isinstance(detail.get("message"), str) else ""
+    if kind == "quota_exceeded":
+        why = f"you don't have enough ElevenLabs credits left. It said: {said}"
+    elif kind == "missing_permissions":
+        why = ("your ElevenLabs API key isn't allowed to do this; change what it may do on "
+               "their site")
+    elif status == 401:
+        why = f"ElevenLabs didn't accept the API key; check ELEVENLABS_API_KEY in {ENV_FILE}"
+    elif status == 429:
+        why = "ElevenLabs is too busy; try again in a minute"
+    elif status and status >= 500:
+        why = "ElevenLabs has a problem of its own; try again later"
+    elif status:
+        why = f"ElevenLabs refused. It said: {said or f'status {status}'}"
+    else:
+        why = str(e)
+    key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+    return (why.replace(key, "(the API key)") if key else why).rstrip(".")
+
+
 def audio_duration(path: Path) -> float:
+    return _duration(path, path.stat().st_mtime_ns)
+
+
+@lru_cache(maxsize=1000)  # the app asks several times a second
+def _duration(path: Path, changed: int) -> float:
     out = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration",
          "-of", "csv=p=0", str(path)],

@@ -66,6 +66,8 @@
   position: absolute; top: 30px; bottom: 30px; pointer-events: none; z-index: 1;
   background: repeating-linear-gradient(135deg, var(--color-border-red) 0 2px, transparent 2px 8px);
 }
+.timeline .cutout.pause { background: repeating-linear-gradient(135deg, var(--color-border-emphasized) 0 2px, transparent 2px 8px); }
+.timeline .hold { position: absolute; top: 30px; bottom: 30px; margin-left: -2px; border-left: 4px double var(--color-text-secondary); pointer-events: none; z-index: 1; }
 
 @media (max-width: 760px) {
   .edit { height: auto; grid-template-columns: minmax(0, 1fr); align-content: start; }

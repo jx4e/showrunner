@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { HEIGHT, type Player, WIDTH } from './player';
 import type { EditSession } from './session';
-import { type EditState, inVideo, newCut, nextKept, SECONDS } from './state';
+import { type EditState, newCut, nextKept, SECONDS } from './state';
 
 /** Follows the player, which changes at every frame while it plays. */
 export function usePlayer(player: Player) {
@@ -19,8 +19,8 @@ export const clock = (seconds: number) => {
 };
 
 function Transport({ session, state }: { session: EditSession; state: EditState }) {
-  const { at, playing, toggle, failed } = usePlayer(session.player);
-  const { plan, sections } = state, isCut = (nextKept(plan, at) ?? at) !== at || at >= plan.length;
+  const { at, now, hold, playing, toggle, failed } = usePlayer(session.player);
+  const { plan, sections } = state, isCut = !hold && (nextKept(plan, at) ?? at) !== at || at >= plan.length;
   const addZoom = async () => {
     const section = sections.findLast(({ start }) => start <= at) ?? sections[0]!;
     const entry = { line: section.line, offset: Math.max(0, SECONDS(at - section.start)), scale: 2, x: WIDTH / 2, y: HEIGHT / 2 };
@@ -32,8 +32,9 @@ function Transport({ session, state }: { session: EditSession; state: EditState 
   };
   return <div className="transport">
     <Button size="sm" label={playing ? 'Pause' : 'Play'} isDisabled={failed} onClick={toggle} />
-    <span className="time"><Text size="sm">{clock(inVideo(plan, at))} of {clock(inVideo(plan, plan.length))}</Text></span>
+    <span className="time"><Text size="sm">{clock(now)} of {clock(plan.duration)}</Text></span>
     {isCut && at < plan.length && <Text size="sm" color="secondary">This moment is cut out</Text>}
+    {hold && <Text size="sm" color="secondary">The picture is held here</Text>}
     <span className="gap" />
     <Button size="sm" variant="secondary" label="Add a zoom" isDisabled={!!state.problem} onClick={() => void addZoom()} />
     <Button size="sm" variant="secondary" label="Add a cut" isDisabled={!!state.problem || at >= plan.length - 0.04} onClick={() => void addCut()} />

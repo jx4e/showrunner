@@ -3,7 +3,21 @@ import type { Kind } from '../videos/demos';
 
 export interface Span { start: number; end: number }  // seconds from the recording's first moment in the video
 
-export interface Line extends Span { key: string; text: string; caption: string; isCut: boolean }
+export interface Line extends Span {  // as recorded
+  key: string;
+  text: string;  // what is said now
+  recorded: string;  // what was said
+  caption: string;
+  isCut: boolean;
+  length: number;  // of what is said now
+  isEstimate: boolean;  // as there is no audio of it
+  sound: string;  // where its audio is, if it has any
+  characters: number;  // to generate, before it can be heard as it will be in the video
+  removed: number;  // seconds of pause taken out after it
+  held: number;  // seconds the picture stands still for it
+  heldOnSlide: boolean;
+  warning: string;  // why the video would be better recorded again
+}
 
 export interface Field { name: string; value: string | string[]; recorded: string | string[] }
 
@@ -31,13 +45,25 @@ export interface Overlay extends Span {
   draw: { html?: string; tooLong?: string };
 }
 
+/** The frame that ends at `at`, in the recording, stays for so many seconds more. */
+export interface Hold { at: number; seconds: number }
+
 export interface Plan {
   zero: number;  // where the recording starts in the raw video
-  length: number;
+  length: number;    // of the recording
+  duration: number;  // of the video
   keep: { from: number; to: number; at: number }[];  // what the cuts leave, and where it is in the video
+  holds: Hold[];
   camera: [at: number, x: number, y: number, width: number][];
   overlays: Overlay[];
-  sounds: ({ line: number } & Span)[];
+  sounds: ({ line: string; url: string } & Span)[];
+}
+
+/** What has to be generated for the new narration, which costs ElevenLabs credits. */
+export interface Speech {
+  characters: number;
+  rows: { key: string; characters: number; isNew: boolean }[];  // the others are beside new wording
+  problem: string;  // why it can't be
 }
 
 export interface Render {
@@ -67,12 +93,15 @@ export interface EditState {
   lines: Line[];
   slides: SlidePart[];
   zooms: ZoomPart[];
-  unseen: { callouts: number; spotlights: number; steps: number; narration: string[] };  // what the preview leaves out: how many, and which lines
+  unseen: { callouts: number; spotlights: number; steps: number };  // how many the preview leaves out
   cuts: Cut[];
+  pauses: Span[];    // taken out after a line that is shorter now
   quiet: Span[];
   sections: ({ line: string } & Span)[];
   skipped: { what: string; at: Place }[];
   others: { kind: Kind; skipped: string[] }[];
+  speech: Speech;
+  working: boolean;  // the timing may still change a little
   plan: Plan;
   render: Render | null;
   conflict?: boolean;  // the file changed elsewhere, so ours was not saved
@@ -80,13 +109,11 @@ export interface EditState {
 
 /** Where a moment of the recording is in the video. One that is cut out is where the two sides meet. */
 export function inVideo(plan: Plan, at: number): number {
-  let end = 0;
   for (const { from, to, at: start } of plan.keep) {
     if (at < from) return start;
     if (at < to) return start + at - from;
-    end = start + to - from;
   }
-  return end;
+  return plan.duration;
 }
 
 /** What is left to play from a moment on: the moment itself, or where the cut that it is in ends. */

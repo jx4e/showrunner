@@ -6,7 +6,15 @@ import { useSyncExternalStore } from 'react';
 import { outlivesPage, request, RequestError } from '../server';
 import type { Kind } from '../videos/demos';
 import { Player } from './player';
-import type { Change, EditState, Place, Selected } from './state';
+import type { Change, EditState, Place, Selected, Speech } from './state';
+
+/** What the user is asked to agree to. It doesn't change while they read it, and is the most that the server then spends. */
+export interface Asking {
+  line: string | null;  // to listen to that line, or null to render
+  rows: Speech['rows'];
+  characters: number;
+  later: number;  // what rendering will need on top of it
+}
 
 const CONFLICT = 'The edits were changed somewhere else while you were changing them here. Make your change to that version too, or press Undo to drop it.';
 
@@ -21,6 +29,8 @@ export class EditSession {
   status = { text: 'Loading', bad: false };
   refused = '';       // why the server won't take the unsaved change as it is
   problem = '';       // why the last button did nothing
+  asking: Asking | null = null;
+  speaking = '';      // the line whose audio is being generated
   private readonly url: string;
   private pending: Change[] = [];  // typed here, not sent yet
   private sending: Change[] = [];
@@ -97,8 +107,57 @@ export class EditSession {
   };
   redo = async () => { await this.settle(); if (!this.stuck && this.state?.redo) await this.send('redo'); };
   reset = async () => { await this.settle(); this.discard(); this.selected = null; await this.send('reset'); };
-  render = async () => { await this.settle(); if (!this.stuck) await this.send('render'); };
   cancel = () => this.send('cancel');
+
+  /** Like `listen`, this only ever asks if it takes new audio. `agree` is what spends. */
+  render = async () => {
+    await this.settle();
+    if (this.stuck) return;
+    const { rows, characters } = this.state!.speech;
+    if (characters) this.ask({ line: null, rows, characters, later: 0 });
+    else await this.send('render');
+  };
+
+  listen = async (line: string) => {
+    await this.settle();
+    const { lines, speech } = this.state!, found = lines.find((x) => x.key === line);
+    if (this.stuck || !found) return;
+    if (found.sound) this.player.hear(found.sound);
+    else if (found.characters) {
+      this.ask({ line, rows: speech.rows.filter((x) => x.key === line), characters: found.characters, later: speech.characters - found.characters });
+    }
+  };
+
+  private ask(asking: Asking) {
+    this.problem = this.state!.speech.problem;
+    if (!this.problem) this.asking = asking;
+    this.changed();
+  }
+
+  dontAgree = () => { this.asking = null; this.changed(); };
+
+  agree = async () => {
+    if (!this.asking) return;
+    const { line, characters: allowed } = this.asking;
+    this.asking = null;
+    if (line === null) { await this.send('render', { allowed }); return; }
+    this.speaking = line;
+    this.problem = '';
+    this.changed();
+    const { generation } = this;
+    try {  // not with `send`: it takes a while, and what is typed meanwhile has to be saved
+      const state = await request<EditState>(`${this.url}/speak`, { line, allowed });
+      if (!this.saving && generation === this.generation) this.accept(state);
+      const { sound } = state.lines.find((x) => x.key === line) ?? {};
+      if (sound && this.isOpen && this.selected?.id === line) this.player.hear(sound);
+    } catch (e) {
+      if (!(e instanceof RequestError)) throw e;
+      this.problem = e.message;
+    } finally {
+      this.speaking = '';
+      this.changed();
+    }
+  };
 
   get conflict() { return this.refused === CONFLICT; }
 
