@@ -42,7 +42,8 @@ def _details(part: Part) -> str:
     if isinstance(item, Slide):
         settings = {name: item.settings.get(name, x.get("default"))
                     for name, x in find_component(item.component).settings.items()}
-        return f"{item.component} {_json(settings)}, {item.end - item.start:.2f} s"
+        return (f"{item.component} {_json(settings)}, {item.end - item.start:.2f} s"
+                + (f", steps {_json(item.steps)}" if item.steps else ""))
     x, y = item.view.center
     return (f"scale {WIDTH / item.view.width:.4g}, x {x:.0f}, y {y:.0f}, "
             f"seconds {item.duration:g}")

@@ -6,13 +6,16 @@ text filters. Overlaying after capture means navigation and zooms never disturb 
 An overlay is one PNG, or a short video if its CSS animates it (see animation.py).
 """
 import html
+import sys
 import textwrap
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from playwright.sync_api import Browser, Page
 
-from ..components.component import find_component
+from ..components.component import Component, find_component
+from ..components.steps import fit, speech_over, step_times
 from ..themes.theme import Theme, check_loads, show
 from .animation import HEIGHT, WIDTH, film, is_animated, settle, stopped_page
 from .render import Overlay
@@ -30,6 +33,7 @@ class Slide:
     settings: dict
     start: float  # seconds on the capture clock
     end: float
+    steps: list[float | None] = field(default_factory=list)  # set times: see components/steps.py
 
 
 @dataclass(frozen=True)
@@ -104,9 +108,30 @@ def draw_overlay(page: Page, work: Path, name: str, theme: Theme, body: str, sta
     return Overlay(path, start, end, bottom, fade_in, fade_out, animated)
 
 
+def _slide_html(page: Page, component: Component, slide: Slide, number: int,
+                spoken: Sequence[tuple[float, float]]) -> str:
+    """The slide with its steps timed.
+
+    A set time can stop fitting after the demo was recorded, by an edit or a change to the
+    component. The video is worth more than that, so such a time is reported and not used.
+    """
+    count = component.count_steps(page, slide.settings)
+    length = slide.end - slide.start
+    set_times, wrong = fit(slide.steps, length, count)
+    for what in wrong:
+        print(f"showrunner: warning: slide {number} of the video ({slide.component!r}): {what}; "
+              "ignored that", file=sys.stderr)
+    return component.fill(page, slide.settings, step_times(
+        count, set_times, length, speech_over(slide.start, slide.end, spoken)))
+
+
 def render_overlays(browser: Browser, work: Path, slides: list[Slide], captions: list[Caption],
-                    video_end: float, theme: Theme = Theme()) -> list[Overlay]:
-    """Draw everything, slides first so captions sit on top of them."""
+                    video_end: float, theme: Theme = Theme(),
+                    spoken: Sequence[tuple[float, float]] = ()) -> list[Overlay]:
+    """Draw everything, slides first so captions sit on top of them.
+
+    `spoken`: the (start, duration) of each narration line, which slides time their steps by.
+    """
     if not slides and not captions:
         return []
     context = browser.new_context()
@@ -118,7 +143,8 @@ def render_overlays(browser: Browser, work: Path, slides: list[Slide], captions:
             # a slide that closes the video holds to the last frame instead of fading to the app
             closes = video_end - slide.end < 0.1
             overlays.append(draw_overlay(
-                page, work, f"slide{i}", theme, component.fill(page, slide.settings), slide.start,
+                page, work, f"slide{i}", theme,
+                _slide_html(page, component, slide, i + 1, spoken), slide.start,
                 video_end if closes else slide.end,
                 fade_in=FADE, fade_out=0.0 if closes else FADE, css=component.css))
         for i, caption in enumerate(captions):

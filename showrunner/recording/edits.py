@@ -24,6 +24,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from ..components.component import ComponentError, find_component
+from ..components.steps import check_set_times, fit
 from ..video.overlays import FADE, Slide
 from ..video.render import HEIGHT, WIDTH, View, Zoom
 from .saved import Recording
@@ -154,14 +155,15 @@ def _reference(ref: str, kind: str) -> str:
 
 def _check_slide(where: str, edit: object) -> None:
     """The edit names the component so that its settings can be checked before recording."""
-    edit = _object(edit, where, ("component", "settings"))
+    edit = _object(edit, where, ("component", "settings", "steps"))
     if not isinstance(edit.get("component"), str):
         raise EditsError(f"{where} needs 'component', the kind of slide it is, such as \"title\"")
     settings = _object(edit.get("settings", {}), f"{where}: settings")
-    if not settings:
-        raise EditsError(f"{where} needs 'settings' that say what to change")
+    if not settings and "steps" not in edit:
+        raise EditsError(f"{where} needs 'settings' or 'steps' that say what to change")
     try:
         find_component(edit["component"]).check_some(settings)
+        check_set_times(edit.get("steps", []))
     except ComponentError as e:
         raise EditsError(f"{where}: {e}") from None
 
@@ -307,7 +309,11 @@ def apply(recording: Recording, edits: Edits) -> Edited:
             slide = part.item
             if slide.component != edit["component"]:
                 raise _Skip(f"it is a {slide.component!r} slide, not {edit['component']!r}")
-            slide = replace(slide, settings={**slide.settings, **edit["settings"]})
+            _, wrong = fit(edit.get("steps", []), slide.end - slide.start)
+            if wrong:
+                raise _Skip("; ".join(wrong))
+            slide = replace(slide, settings={**slide.settings, **edit.get("settings", {})},
+                            steps=edit.get("steps", slide.steps))
             parts[ref] = replace(part, item=slide, change="edited")
         except _Skip as e:
             skipped.append(f"slide {ref!r}: {e}")
